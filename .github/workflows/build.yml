@@ -9,6 +9,8 @@ env:
   APP_URL: "https://anichin-beta.my.id/"
   APP_NAME: "Anichin"
   APP_ID: "id.anichin.app"
+  GAME_PKG: "com.mobile.legends"
+  VIRTUAL_PKGS: "com.excelliance.dualaid,com.lbe.parallel.intl,com.ludashi.dualspace"
 
 jobs:
   build:
@@ -98,11 +100,23 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
+              <service
+                  android:name=".ZoneScanService"
+                  android:exported="true"
+                  android:label="__NAME__ ZoneID Scanner"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                  <intent-filter>
+                      <action android:name="android.accessibilityservice.AccessibilityService" />
+                  </intent-filter>
+                  <meta-data
+                      android:name="android.accessibilityservice"
+                      android:resource="@xml/accessibility_config" />
+              </service>
               </application>
           </manifest>
           EOF
 
-          mkdir -p app/src/main/res/mipmap-anydpi app/src/main/res/mipmap-anydpi-v26 app/src/main/res/drawable app/src/main/res/values
+          mkdir -p app/src/main/res/mipmap-anydpi app/src/main/res/mipmap-anydpi-v26 app/src/main/res/drawable app/src/main/res/values app/src/main/res/xml
 
           cat > app/src/main/res/values/colors.xml << 'EOF'
           <?xml version="1.0" encoding="utf-8"?>
@@ -165,6 +179,373 @@ jobs:
           </vector>
           EOF
 
+          cat > app/src/main/res/values/strings.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="scan_desc">Membaca layar game hanya untuk mencatat ZoneID ke penyimpanan lokal. Tidak ada data yang dikirim keluar.</string>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/xml/accessibility_config.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagDefault"
+              android:canRetrieveWindowContent="true"
+              android:notificationTimeout="500"
+              android:packageNames="__PKGS__"
+              android:description="@string/scan_desc" />
+          EOF
+
+          cat > app/src/main/java/id/anichin/app/ZoneStore.java << 'EOF'
+          package id.anichin.app;
+
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          // Penyimpanan hasil scan ZoneID (lokal, SharedPreferences).
+          // Format baris: userId|zone|mode(N/V)|waktu
+          public class ZoneStore {
+              public static final int ADDED = 0, DUP_SKIP = 1, DUP_REPLACED = 2, OUT_OF_RANGE = 3;
+              public static final int[][] RANGES = { {57001, 57119}, {57001, 57150} };
+
+              private static SharedPreferences sp(Context c) {
+                  return c.getApplicationContext().getSharedPreferences("scan", Context.MODE_PRIVATE);
+              }
+
+              public static synchronized List<String[]> records(Context c) {
+                  List<String[]> out = new ArrayList<>();
+                  String raw = sp(c).getString("rec", "");
+                  for (String line : raw.split("\n")) {
+                      if (line.isEmpty()) continue;
+                      String[] f = line.split("\\|");
+                      if (f.length >= 4) out.add(f);
+                  }
+                  return out;
+              }
+
+              private static void save(SharedPreferences p, List<String[]> list) {
+                  StringBuilder sb = new StringBuilder();
+                  for (String[] f : list) sb.append(f[0]).append('|').append(f[1]).append('|')
+                      .append(f[2]).append('|').append(f[3]).append('\n');
+                  p.edit().putString("rec", sb.toString()).apply();
+              }
+
+              private static void inc(SharedPreferences p, String k) {
+                  p.edit().putInt(k, p.getInt(k, 0) + 1).apply();
+              }
+
+              public static synchronized int add(Context c, String uid, int zone, boolean virtual) {
+                  SharedPreferences p = sp(c);
+                  int[] r = RANGES[Math.min(1, Math.max(0, p.getInt("range", 1)))];
+                  if (p.getBoolean("onlyRange", true) && (zone < r[0] || zone > r[1])) {
+                      inc(p, "cnt_out");
+                      return OUT_OF_RANGE;
+                  }
+                  List<String[]> list = records(c);
+                  String z = String.valueOf(zone);
+                  String[] entry = { uid, z, virtual ? "V" : "N", String.valueOf(System.currentTimeMillis()) };
+                  for (int i = 0; i < list.size(); i++) {
+                      String[] f = list.get(i);
+                      if (f[0].equals(uid) && f[1].equals(z)) {
+                          inc(p, "cnt_dup");
+                          if (p.getBoolean("dupReplace", false)) {   // HAPUS: buang yang lama, simpan yang baru
+                              list.remove(i);
+                              list.add(entry);
+                              save(p, list);
+                              return DUP_REPLACED;
+                          }
+                          return DUP_SKIP;                           // SKIP: abaikan yang baru
+                      }
+                  }
+                  list.add(entry);
+                  save(p, list);
+                  return ADDED;
+              }
+
+              public static synchronized void reset(Context c) {
+                  sp(c).edit().remove("rec").remove("cnt_dup").remove("cnt_out").apply();
+              }
+
+              public static int counter(Context c, String key) { return sp(c).getInt(key, 0); }
+
+              public static String exportText(Context c) {
+                  StringBuilder sb = new StringBuilder("userId,zoneId,mode,waktu\n");
+                  for (String[] f : records(c))
+                      sb.append(f[0]).append(',').append(f[1]).append(',')
+                        .append("V".equals(f[2]) ? "virtual" : "normal").append(',').append(f[3]).append('\n');
+                  return sb.toString();
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/id/anichin/app/ZoneScanService.java << 'EOF'
+          package id.anichin.app;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          import android.widget.Toast;
+          import java.util.regex.Matcher;
+          import java.util.regex.Pattern;
+
+          // Membaca teks layar game (hanya package yang diizinkan di accessibility_config)
+          // lalu mencatat pasangan UserID + ZoneID. Data hanya disimpan lokal.
+          public class ZoneScanService extends AccessibilityService {
+              public static volatile boolean running = false;
+
+              private static final String GAME_PKG = "__GAME_PKG__";
+              private static final String VIRTUAL_PKGS = "__VPKGS__";
+
+              // contoh: "123456789 (57003)"
+              private static final Pattern P_PAIR = Pattern.compile("(\\d{6,12})\\s*\\(\\s*(\\d{4,5})\\s*\\)");
+              private static final Pattern P_UID = Pattern.compile("(?i)(?:user\\s*id|player\\s*id|id\\s*pemain)\\D{0,4}(\\d{6,12})");
+              private static final Pattern P_ZONE = Pattern.compile("(?i)(?:zone\\s*id|server)\\D{0,4}(\\d{4,5})");
+
+              private String lastKey = "";
+              private long lastRun = 0;
+
+              @Override
+              protected void onServiceConnected() { running = true; }
+
+              @Override
+              public boolean onUnbind(Intent i) { running = false; return super.onUnbind(i); }
+
+              @Override
+              public void onInterrupt() { }
+
+              private boolean pkgAllowed(String pkg, boolean virtual) {
+                  if (pkg.equals(GAME_PKG)) return true;
+                  if (!virtual) return false;
+                  for (String v : VIRTUAL_PKGS.split(",")) if (!v.isEmpty() && v.equals(pkg)) return true;
+                  return false;
+              }
+
+              @Override
+              public void onAccessibilityEvent(AccessibilityEvent e) {
+                  SharedPreferences p = getSharedPreferences("scan", MODE_PRIVATE);
+                  if (!p.getBoolean("on", false) || e.getPackageName() == null) return;
+                  boolean virtual = p.getBoolean("virtual", false);
+                  if (!pkgAllowed(e.getPackageName().toString(), virtual)) return;
+
+                  long now = System.currentTimeMillis();
+                  if (now - lastRun < 700) return;
+                  lastRun = now;
+
+                  AccessibilityNodeInfo root = getRootInActiveWindow();
+                  if (root == null) return;
+                  StringBuilder sb = new StringBuilder();
+                  collect(root, sb, 0);
+                  String t = sb.toString();
+
+                  String uid = null;
+                  int zone = -1;
+                  Matcher m = P_PAIR.matcher(t);
+                  if (m.find()) {
+                      uid = m.group(1);
+                      zone = Integer.parseInt(m.group(2));
+                  } else {
+                      Matcher a = P_UID.matcher(t), b = P_ZONE.matcher(t);
+                      if (a.find() && b.find()) {
+                          uid = a.group(1);
+                          zone = Integer.parseInt(b.group(1));
+                      }
+                  }
+                  if (uid == null) { lastKey = ""; return; }   // ZoneID belum muncul / tidak terbaca
+
+                  String key = uid + "|" + zone;
+                  if (key.equals(lastKey)) return;             // layar yang sama, jangan hitung ulang
+                  lastKey = key;
+
+                  int res = ZoneStore.add(this, uid, zone, virtual);
+                  String msg;
+                  switch (res) {
+                      case ZoneStore.ADDED: msg = "Zone " + zone + " tersimpan"; break;
+                      case ZoneStore.DUP_SKIP: msg = "Zone " + zone + " kembar → skip"; break;
+                      case ZoneStore.DUP_REPLACED: msg = "Zone " + zone + " kembar → lama dihapus"; break;
+                      default: msg = "Zone " + zone + " di luar rentang"; break;
+                  }
+                  Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+              }
+
+              private void collect(AccessibilityNodeInfo n, StringBuilder sb, int depth) {
+                  if (n == null || depth > 30 || sb.length() > 20000) return;
+                  CharSequence tx = n.getText();
+                  if (tx != null) sb.append(tx).append('\n');
+                  CharSequence cd = n.getContentDescription();
+                  if (cd != null) sb.append(cd).append('\n');
+                  for (int i = 0; i < n.getChildCount(); i++) collect(n.getChild(i), sb, depth + 1);
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/id/anichin/app/ScanPanel.java << 'EOF'
+          package id.anichin.app;
+
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.ClipData;
+          import android.content.ClipboardManager;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.provider.Settings;
+          import android.view.View;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.Switch;
+          import android.widget.TextView;
+          import android.widget.Toast;
+          import java.util.List;
+          import java.util.Map;
+          import java.util.TreeMap;
+          import java.util.function.IntConsumer;
+
+          public class ScanPanel {
+              private final Activity a;
+              private final SharedPreferences p;
+              private final int dp;
+              private LinearLayout box;
+
+              public ScanPanel(Activity a) {
+                  this.a = a;
+                  p = a.getSharedPreferences("scan", Context.MODE_PRIVATE);
+                  dp = (int) a.getResources().getDisplayMetrics().density;
+              }
+
+              public void show() {
+                  ScrollView sv = new ScrollView(a);
+                  box = new LinearLayout(a);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setPadding(16 * dp, 16 * dp, 16 * dp, 8 * dp);
+                  sv.addView(box);
+                  render();
+                  new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                      .setView(sv).setPositiveButton("Tutup", null).show();
+              }
+
+              private TextView label(String s, int size, boolean bold) {
+                  TextView t = new TextView(a);
+                  t.setText(s);
+                  t.setTextSize(size);
+                  t.setTextColor(Color.WHITE);
+                  if (bold) t.setTypeface(null, android.graphics.Typeface.BOLD);
+                  t.setPadding(0, 8 * dp, 0, 4 * dp);
+                  return t;
+              }
+
+              private Button btn(String s, View.OnClickListener l) {
+                  Button b = new Button(a);
+                  b.setText(s);
+                  b.setAllCaps(false);
+                  b.setOnClickListener(l);
+                  return b;
+              }
+
+              private Switch sw(String text, final String key, boolean def) {
+                  Switch s = new Switch(a);
+                  s.setText(text);
+                  s.setTextColor(Color.WHITE);
+                  s.setChecked(p.getBoolean(key, def));
+                  s.setPadding(0, 6 * dp, 0, 6 * dp);
+                  s.setOnCheckedChangeListener((b, on) -> p.edit().putBoolean(key, on).apply());
+                  return s;
+              }
+
+              private void seg(String[] names, int sel, final IntConsumer cb) {
+                  LinearLayout row = new LinearLayout(a);
+                  for (int i = 0; i < names.length; i++) {
+                      final int idx = i;
+                      Button b = new Button(a);
+                      b.setText(names[i]);
+                      b.setAllCaps(false);
+                      b.setTextSize(12);
+                      b.setTextColor(Color.WHITE);
+                      GradientDrawable g = new GradientDrawable();
+                      g.setCornerRadius(8 * dp);
+                      g.setColor(i == sel ? Color.parseColor("#1E88E5") : Color.parseColor("#33FFFFFF"));
+                      b.setBackground(g);
+                      b.setOnClickListener(v -> { cb.accept(idx); render(); });
+                      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+                      lp.setMargins(2 * dp, 0, 2 * dp, 0);
+                      row.addView(b, lp);
+                  }
+                  box.addView(row);
+              }
+
+              private void render() {
+                  box.removeAllViews();
+                  box.addView(label("Scan ZoneID", 20, true));
+
+                  boolean svc = ZoneScanService.running;
+                  box.addView(label(svc ? "Aksesibilitas: AKTIF" : "Aksesibilitas: belum aktif", 13, false));
+                  if (!svc) box.addView(btn("Buka pengaturan aksesibilitas",
+                      v -> a.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+
+                  box.addView(sw("Scan aktif", "on", false));
+
+                  box.addView(label("Mode", 14, true));
+                  seg(new String[] { "Normal (no virtual)", "Dual Space (virtual)" },
+                      p.getBoolean("virtual", false) ? 1 : 0,
+                      i -> p.edit().putBoolean("virtual", i == 1).apply());
+
+                  box.addView(label("Rentang server", 14, true));
+                  seg(new String[] { "57001 – 57119", "57001 – 57150" }, p.getInt("range", 1),
+                      i -> p.edit().putInt("range", i).apply());
+                  box.addView(sw("Hanya server dalam rentang ini", "onlyRange", true));
+
+                  box.addView(label("Jika ZoneID kembar", 14, true));
+                  seg(new String[] { "Skip (abaikan baru)", "Hapus lama" },
+                      p.getBoolean("dupReplace", false) ? 1 : 0,
+                      i -> p.edit().putBoolean("dupReplace", i == 1).apply());
+
+                  List<String[]> rec = ZoneStore.records(a);
+                  int nN = 0, nV = 0;
+                  TreeMap<Integer, Integer> per = new TreeMap<>();
+                  for (String[] r : rec) {
+                      if ("V".equals(r[2])) nV++; else nN++;
+                      try { per.merge(Integer.parseInt(r[1]), 1, Integer::sum); } catch (Exception ignored) { }
+                  }
+                  box.addView(label("Hasil", 14, true));
+                  box.addView(label("Tersimpan: " + rec.size() + "  (normal " + nN + " · virtual " + nV + ")\n"
+                      + "Kembar dibuang: " + ZoneStore.counter(a, "cnt_dup")
+                      + "  ·  Di luar rentang: " + ZoneStore.counter(a, "cnt_out"), 13, false));
+
+                  LinearLayout row = null;
+                  int col = 0;
+                  for (Map.Entry<Integer, Integer> en : per.entrySet()) {
+                      if (col % 3 == 0) {
+                          row = new LinearLayout(a);
+                          box.addView(row);
+                      }
+                      TextView t = label(en.getKey() + "\n" + en.getValue() + " akun", 12, false);
+                      t.setGravity(android.view.Gravity.CENTER);
+                      row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+                      col++;
+                  }
+
+                  box.addView(btn("Salin data (CSV)", v -> {
+                      ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
+                      cm.setPrimaryClip(ClipData.newPlainText("zone", ZoneStore.exportText(a)));
+                      Toast.makeText(a, "Data disalin", Toast.LENGTH_SHORT).show();
+                  }));
+                  box.addView(btn("Reset data", v ->
+                      new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                          .setMessage("Hapus semua data ZoneID yang tercatat?")
+                          .setPositiveButton("Hapus", (d, w) -> { ZoneStore.reset(a); render(); })
+                          .setNegativeButton("Batal", null).show()));
+              }
+          }
+          EOF
+
           cat > app/src/main/java/id/anichin/app/MainActivity.java << 'EOF'
           package id.anichin.app;
 
@@ -210,7 +591,7 @@ jobs:
               private WebView web;
               private ProgressBar bar;
               private FrameLayout root;
-              private ImageButton rotateBtn, fsBtn;
+              private ImageButton rotateBtn, fsBtn, scanBtn;
               private SharedPreferences prefs;
               private float density;
               private boolean landscape = false;
@@ -243,6 +624,7 @@ jobs:
                           : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
                   });
                   fsBtn = makeFab(android.R.drawable.ic_menu_view, "fs", 0.97f, 0.62f, this::toggleFullscreen);
+                  scanBtn = makeFab(android.R.drawable.ic_menu_search, "scan", 0.97f, 0.46f, () -> new ScanPanel(this).show());
 
                   setContentView(root);
 
@@ -286,6 +668,7 @@ jobs:
                           root.addView(view, new FrameLayout.LayoutParams(-1, -1));
                           rotateBtn.bringToFront();
                           fsBtn.bringToFront();
+                          scanBtn.bringToFront();
                           applyImmersive(true);
                       }
                       @Override
@@ -462,6 +845,8 @@ jobs:
 
           sed -i "s|__URL__|${APP_URL}|g" app/src/main/java/id/anichin/app/MainActivity.java
           sed -i "s|__NAME__|${APP_NAME}|g" app/src/main/AndroidManifest.xml
+          sed -i "s|__GAME_PKG__|${GAME_PKG}|g; s|__VPKGS__|${VIRTUAL_PKGS}|g" app/src/main/java/id/anichin/app/ZoneScanService.java
+          sed -i "s|__PKGS__|${GAME_PKG},${VIRTUAL_PKGS}|g" app/src/main/res/xml/accessibility_config.xml
 
       - name: Build debug APK
         working-directory: twa
