@@ -147,6 +147,39 @@ jobs:
           </manifest>
           RZX_EOF
           mkdir -p "$(dirname 'app/src/main/java/com/rizzxy/store/AdbHelper.kt')"
+          cat > 'app/src/main/java/com/rizzxy/store/AppLog.kt' <<'RZX_EOF'
+          package com.rizzxy.store
+          import android.content.Context
+          import android.os.Handler
+          import android.os.Looper
+          /** Log aplikasi (tab LOG). Satu entri = beberapa baris, disimpan permanen. */
+          object AppLog {
+              private const val MAX = 200
+              private const val SEP = "\u001e"
+              private val main = Handler(Looper.getMainLooper())
+              var onChange: (() -> Unit)? = null
+              private fun sp(c: Context) = c.applicationContext.getSharedPreferences("applog", Context.MODE_PRIVATE)
+              @Synchronized
+              fun add(c: Context, entry: String) {
+                  val list = all(c).toMutableList()
+                  list.add(entry)
+                  while (list.size > MAX) list.removeAt(0)
+                  sp(c).edit().putString("lines", list.joinToString(SEP)).apply()
+                  main.post { onChange?.invoke() }
+              }
+              fun all(c: Context): List<String> {
+                  val s = sp(c).getString("lines", "") ?: ""
+                  return if (s.isEmpty()) emptyList() else s.split(SEP)
+              }
+              /** Teks log, entri terbaru di paling atas. */
+              fun text(c: Context): String = all(c).reversed().joinToString("\n\n")
+              @Synchronized
+              fun reset(c: Context) {
+                  sp(c).edit().clear().apply()
+                  main.post { onChange?.invoke() }
+              }
+          }
+          RZX_EOF
           cat > 'app/src/main/java/com/rizzxy/store/AdbHelper.kt' <<'RZX_EOF'
           package com.rizzxy.store
           import android.app.Notification
@@ -596,6 +629,15 @@ jobs:
               fun getInt(c: Context, key: String, def: Int): Int = sp(c).getInt(key, def)
               fun setInt(c: Context, key: String, v: Int) {
                   sp(c).edit().putInt(key, v).apply()
+              }
+              // ===== AUTO CLICK X (v2): satu titik ketuk, posisi dalam pecahan layar 0..1; -1 = mati =====
+              fun clickX(c: Context): Float = sp(c).getFloat("clickx.x", -1f)
+              fun clickY(c: Context): Float = sp(c).getFloat("clickx.y", -1f)
+              fun setClick(c: Context, x: Float, y: Float) {
+                  sp(c).edit().putFloat("clickx.x", x).putFloat("clickx.y", y).apply()
+              }
+              fun clearClick(c: Context) {
+                  sp(c).edit().remove("clickx.x").remove("clickx.y").apply()
               }
               /** Kembalikan awalan/akhiran/tambahan/activity ke bawaan (pengaturan lain tidak disentuh). */
               fun resetPackages(c: Context) {
@@ -1262,6 +1304,8 @@ jobs:
               private lateinit var srvTitle: TextView
               private lateinit var autoSub: TextView
               private lateinit var adbPane: ScrollView
+              private lateinit var logPane: LinearLayout
+              private lateinit var logTv: TextView
               private lateinit var adbIp: EditText
               private lateinit var adbPairPort: EditText
               private lateinit var adbCode: EditText
@@ -1343,6 +1387,7 @@ jobs:
               override fun onPause() {
                   tickH.removeCallbacks(tick)
                   videoBg?.pausePlayback()
+                  AppLog.onChange = null
                   arrowH.removeCallbacks(arrowRun)
                   super.onPause()
               }
@@ -1352,6 +1397,7 @@ jobs:
                   arrowH.removeCallbacks(arrowRun)
                   arrowH.postDelayed(arrowRun, 110)
                   refreshProfile()
+                  AppLog.onChange = { if (::logPane.isInitialized && tab == 5) renderLog() }
                   tickH.removeCallbacks(tick)
                   tickH.postDelayed(tick, 10_000)
                   if (::banner.isInitialized) refresh()
@@ -1739,6 +1785,8 @@ jobs:
                   root.addView(dataPane, LinearLayout.LayoutParams(-1, 0, 1f))
                   adbPane = buildAdbPane()
                   root.addView(adbPane, LinearLayout.LayoutParams(-1, 0, 1f))
+                  logPane = buildLogPane()
+                  root.addView(logPane, LinearLayout.LayoutParams(-1, 0, 1f))
                   // kredit owner (selalu tampil di bagian bawah)
                   val credit = tv("APK INI MILIK RIZZXY — JANGAN DIJUAL BELIKAN!!!\nContributor: Yiaa Sann", 10f, muted, true).apply {
                       gravity = Gravity.CENTER
@@ -1755,6 +1803,7 @@ jobs:
                   val navDefs = listOf<Triple<String, Int, () -> Unit>>(
                       Triple("Home", R.drawable.ic_nav_home, { tab = 0; refresh() }),
                       Triple("Advance", R.drawable.ic_nav_game, { tab = 1; refresh() }),
+                      Triple("Log", R.drawable.ic_nav_log, { tab = 5; refresh() }),
                       Triple("Settings", R.drawable.ic_nav_settings, { openSettings() })
                   )
                   navDefs.forEach { (name, res, act) ->
@@ -2274,6 +2323,8 @@ jobs:
                   serverPane.visibility = if (tab == 0 || tab == 1 || tab == 4) View.VISIBLE else View.GONE
                   dataPane.visibility = if (tab == 2) View.VISIBLE else View.GONE
                   adbPane.visibility = if (tab == 3) View.VISIBLE else View.GONE
+                  logPane.visibility = if (tab == 5) View.VISIBLE else View.GONE
+                  if (tab == 5) renderLog()
                   if (tab == 0 || tab == 1 || tab == 4) loadServerTab()
                   if (tab == 3) {
                       adbSync()
@@ -2288,7 +2339,7 @@ jobs:
               private fun updateNav() {
                   segBtns.forEachIndexed { i, b -> pill(b, i == tab) }
                   for (i in navIcons.indices) {
-                      val on = (i == 0 && tab != 1) || (i == 1 && tab == 1)
+                      val on = (i == 0 && tab != 1 && tab != 5) || (i == 1 && tab == 1) || (i == 2 && tab == 5)
                       navPills[i].background = if (on) shape(Theme.t(0xFF2E1B5C.toInt()), 16) else null
                       val c = if (on) cyan else muted
                       navIcons[i].setColorFilter(c)
@@ -2316,9 +2367,9 @@ jobs:
                   readyPill.background = shape(vb, 20)
                   val missing = checks.filter { !it.second }.joinToString(", ") { it.first }
                   readyPill.setOnClickListener { toast(if (missing.isEmpty()) "Semua izin sudah aktif" else "Belum aktif: $missing") }
-                  val onPage = tab == 2 || tab == 3
+                  val onPage = tab == 2 || tab == 3 || tab == 5
                   pageBar.visibility = if (onPage) View.VISIBLE else View.GONE
-                  pageTitle.text = if (tab == 2) "DATA" else "ADB / ROOT"
+                  pageTitle.text = when (tab) { 2 -> "DATA"; 5 -> "LOG"; else -> "ADB / ROOT" }
                   homeOnly.forEach { it.visibility = if (onPage) View.GONE else View.VISIBLE }
               }
               private fun updateBanner() {
@@ -3105,6 +3156,7 @@ jobs:
                       row("Server Advance", "Pilih APK server advance") { openServerSettings("advance") }
                       row("ADB / Root", "Koneksi ADB, root, Device Owner") { tab = 3; refresh() }
                       row("Data", "Reset data aplikasi terpilih") { tab = 2; refresh() }
+                      row("Auto Click X", "Satu titik ketuk otomatis") { openAutoClickX() }
                       val close = tv("TUTUP", 13f, Theme.t(0xFFDDD6FE.toInt()), true).apply {
                           gravity = Gravity.CENTER
                           background = shape(cardDark, 16, 1, Theme.t(0xFF24173D.toInt()))
@@ -3112,6 +3164,66 @@ jobs:
                       }
                       pressFx(close)
                       box.addView(close, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(16) })
+                  }
+              }
+              // ===== tab LOG =====
+              private fun renderLog() {
+                  logTv.text = AppLog.text(this).ifEmpty { "Belum ada log." }
+              }
+              private fun buildLogPane(): LinearLayout {
+                  val act = this@MainActivity
+                  val pane = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+                  val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                  head.addView(vecIcon(R.drawable.ic_nav_log, cyan), LinearLayout.LayoutParams(dp(24), dp(24)))
+                  head.addView(tv("LOG", 14f, white, true).apply { setPadding(dp(10), 0, 0, 0) })
+                  pane.addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                  logTv = tv("", 12f, white, false).apply {
+                      typeface = Typeface.MONOSPACE
+                      setPadding(dp(14), dp(12), dp(14), dp(12))
+                      setTextIsSelectable(true)
+                  }
+                  val sv = ScrollView(act).apply {
+                      background = shape(cardDark, 16, 1, line)
+                      addView(logTv)
+                  }
+                  pane.addView(sv, LinearLayout.LayoutParams(-1, 0, 1f))
+                  val btns = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+                  btns.addView(mkBtn("RESET LOG") {
+                      AppLog.reset(act); renderLog(); toast("Log dihapus")
+                  }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+                  btns.addView(mkBtn("SALIN LOG") {
+                      val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                      cm.setPrimaryClip(android.content.ClipData.newPlainText("log", AppLog.text(act)))
+                      toast("Log disalin")
+                  }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+                  pane.addView(btns, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+                  return pane
+              }
+              // ===== AUTO CLICK X (v2): 1 titik =====
+              private fun openAutoClickX() {
+                  val act = this@MainActivity
+                  var px = Cfg.clickX(act)
+                  var py = Cfg.clickY(act)
+                  fancyDialog("AUTO CLICK X", "SATU TITIK KETUK OTOMATIS", R.drawable.ic_settings) { box, d ->
+                      box.addView(tv("POSISI", 11f, cyan, true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+                      val posTv = tv("", 16f, white, true).apply { setPadding(dp(2), dp(6), 0, dp(6)) }
+                      fun render() { posTv.text = if (px < 0f) "Belum diatur" else "x=$px  y=$py" }
+                      render()
+                      box.addView(posTv)
+                      box.addView(softBtn("ATUR POSISI") {
+                          PointPicker.pickOne(act) { x, y -> px = x; py = y; render() }
+                      }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                      box.addView(softBtn("HAPUS POSISI") { px = -1f; py = -1f; render() },
+                          LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                      val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+                      row.addView(mkBtn("CANCEL") { d.dismiss() },
+                          LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(0, 0, dp(6), 0) })
+                      row.addView(colorBtn("SAVE", btnBg) {
+                          if (px >= 0f && py >= 0f) { Cfg.setClick(act, px, py); toast("Tersimpan") }
+                          else { Cfg.clearClick(act); toast("Auto Click X dimatikan") }
+                          d.dismiss()
+                      }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(6), 0, 0, 0) })
+                      box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
                   }
               }
               private fun openServerSettings(only: String) {
@@ -3758,6 +3870,113 @@ jobs:
                       Toast.makeText(app, "Gagal menampilkan overlay", Toast.LENGTH_SHORT).show()
                   }
               }
+              /** Pilih SATU titik (Auto Click X). Ada MODE: PILIH / MAIN GAME supaya bisa pindah ke game dulu. */
+              fun pickOne(ctx: Context, onPick: (Float, Float) -> Unit) {
+                  if (capture != null) return
+                  val app = ctx.applicationContext
+                  if (!Settings.canDrawOverlays(app)) {
+                      Toast.makeText(app, "Aktifkan izin overlay dulu", Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  val w = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                  val density = app.resources.displayMetrics.density
+                  var fx = -1f
+                  var fy = -1f
+                  val label = TextView(app)
+                  label.text = "Sentuh layar untuk memilih posisi Auto Click X"
+                  label.setTextColor(0xFFFFFFFF.toInt())
+                  label.textSize = 11f
+                  label.typeface = Typeface.DEFAULT_BOLD
+                  val cap = CaptureView(app) { rx, ry ->
+                      val m = metrics(w)
+                      fx = Math.round(rx / m.widthPixels * 1000f) / 1000f
+                      fy = Math.round(ry / m.heightPixels * 1000f) / 1000f
+                      label.text = "posisi: x=$fx y=$fy"
+                  }
+                  cap.setBackgroundColor(0x33000000)
+                  val capLp = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  capLp.gravity = Gravity.TOP or Gravity.START
+                  val box = LinearLayout(app)
+                  box.orientation = LinearLayout.VERTICAL
+                  val pad = (8 * density).toInt()
+                  box.setPadding(pad, pad, pad, pad)
+                  val bgDraw = GradientDrawable()
+                  bgDraw.cornerRadius = 10 * density
+                  bgDraw.setColor(0xE6081018.toInt())
+                  bgDraw.setStroke((1 * density).toInt(), 0xFFA855F7.toInt())
+                  box.background = bgDraw
+                  box.addView(label)
+                  val row = LinearLayout(app)
+                  row.orientation = LinearLayout.HORIZONTAL
+                  val modeBtn = Button(app)
+                  modeBtn.text = "MODE: PILIH"
+                  modeBtn.textSize = 10f
+                  modeBtn.setOnClickListener {
+                      val lp = captureLp ?: return@setOnClickListener
+                      val picking = (lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0
+                      lp.flags = if (picking) {
+                          lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                      } else {
+                          lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                      }
+                      try {
+                          wm?.updateViewLayout(capture, lp)
+                      } catch (e: Exception) {
+                      }
+                      modeBtn.text = if (picking) "MODE: MAIN GAME" else "MODE: PILIH"
+                  }
+                  val okBtn = Button(app)
+                  okBtn.text = "OK"
+                  okBtn.textSize = 10f
+                  okBtn.setOnClickListener {
+                      if (fx < 0f) {
+                          label.text = "Sentuh layar dulu (MODE: PILIH)"
+                      } else {
+                          hide()
+                          onPick(fx, fy)
+                      }
+                  }
+                  val cancelBtn = Button(app)
+                  cancelBtn.text = "BATAL"
+                  cancelBtn.textSize = 10f
+                  cancelBtn.setOnClickListener { hide() }
+                  row.addView(modeBtn)
+                  row.addView(okBtn)
+                  row.addView(cancelBtn)
+                  box.addView(row)
+                  val panelLp = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  panelLp.gravity = Gravity.TOP or Gravity.START
+                  panelLp.x = (8 * density).toInt()
+                  panelLp.y = (8 * density).toInt()
+                  try {
+                      w.addView(cap, capLp)
+                      w.addView(box, panelLp)
+                      wm = w
+                      capture = cap
+                      captureLp = capLp
+                      panel = box
+                  } catch (e: Exception) {
+                      try {
+                          w.removeView(cap)
+                      } catch (e2: Exception) {
+                      }
+                      Toast.makeText(app, "Gagal menampilkan overlay", Toast.LENGTH_SHORT).show()
+                  }
+              }
               fun hide() {
                   try {
                       capture?.let { wm?.removeView(it) }
@@ -3944,8 +4163,16 @@ jobs:
                           nickNo++
                       }
                   }
+                  val zones = HashSet<Int>()
                   loop1@ for (p in pkgs) {
                       if (!waitIfPaused()) break@loop1
+                      // zone id kembar: langsung dihapus dari antrean
+                      val zone = zoneOf(p)
+                      if (zone != -1 && !zones.add(zone)) {
+                          AppLog.add(this, "zone id kembar $zone\n$p dihapus")
+                          log("ZONE ID KEMBAR $p dihapus")
+                          continue
+                      }
                       step++
                       setTitle("[RUN 1] ${step}/${total}", step * 100 / total)
                       log("RUN 1 OPEN $p (${d1}s)")
@@ -3955,13 +4182,16 @@ jobs:
                       }
                       opened.add(p)
                       val hWait1 = (homeDelay * 1000L).coerceAtMost(d1 * 1000L)
-                      if (!sleepMs(hWait1)) break@loop1
+                      val ac1 = autoClickX(hWait1)
+                      if (ac1 < 0L) break@loop1
+                      if (!sleepMs(hWait1 - ac1)) break@loop1
                       if (homeOn) {
                           AutoService.pressHome()
                           log("HOME $p (parkir ke background)")
                       }
                       val rest1 = d1 * 1000L - hWait1
                       if (rest1 > 0 && !sleepMs(rest1)) break@loop1
+                      AppLog.add(this, "sukses create server\n${d1}s\nzone id aplikasi $zone")
                   }
                   // nick setelah RUN 1 (sebelum RUN 2), kalau dipilih
                   if (nickRun == 1) nickPhase()
@@ -3978,7 +4208,9 @@ jobs:
                               continue
                           }
                           val hWait2 = (homeDelay * 1000L).coerceAtMost(delay2 * 1000L)
-                          if (!sleepMs(hWait2)) break@loop2
+                          val ac2 = autoClickX(hWait2)
+                          if (ac2 < 0L) break@loop2
+                          if (!sleepMs(hWait2 - ac2)) break@loop2
                           if (homeOn) {
                               AutoService.pressHome()
                               log("HOME $p (parkir ke background)")
@@ -3995,6 +4227,28 @@ jobs:
                   }
                   log(if (stopFlag) "STOPPED" else "DONE")
                   ui.postDelayed({ stopSelf() }, 2500)
+              }
+              /** Zone id aplikasi = UID paket (-1 kalau tidak terbaca). */
+              private fun zoneOf(pkg: String): Int = try {
+                  packageManager.getApplicationInfo(pkg, 0).uid
+              } catch (e: Exception) { -1 }
+              /** Auto Click X: tunggu sebentar setelah app dibuka lalu ketuk 1 titik. Return ms yang terpakai, -1 kalau dihentikan. */
+              private fun autoClickX(maxMs: Long): Long {
+                  val fx = Cfg.clickX(this)
+                  val fy = Cfg.clickY(this)
+                  if (fx < 0f || fy < 0f) return 0L
+                  val wait = if (maxMs < 1500L) maxMs else 1500L
+                  if (!sleepMs(wait)) return -1L
+                  val dm = android.util.DisplayMetrics()
+                  val wmg = getSystemService(WindowManager::class.java)
+                  @Suppress("DEPRECATION")
+                  val disp = wmg.defaultDisplay
+                  disp.getRealMetrics(dm)
+                  setPanelTouchable(false)
+                  AutoService.tap(fx * dm.widthPixels, fy * dm.heightPixels, 80L)
+                  if (!sleepMs(150L)) return -1L
+                  setPanelTouchable(true)
+                  return wait + 150L
               }
               /** Panel overlay tidak boleh menangkap ketukan otomatis di area yang sama. */
               private fun setPanelTouchable(on: Boolean) {
@@ -4468,6 +4722,17 @@ jobs:
           }
           RZX_EOF
           mkdir -p "$(dirname 'app/src/main/res/drawable/ic_play.xml')"
+          cat > 'app/src/main/res/drawable/ic_nav_log.xml' <<'RZX_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp"
+              android:height="24dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#FFFFFFFF"
+                  android:pathData="M6,2h12v2h-1v3c0,1.5 -1,2.7 -2.2,3.6L13,12l1.8,1.4C16,14.3 17,15.5 17,17v3h1v2H6v-2h1v-3c0,-1.5 1,-2.7 2.2,-3.6L11,12l-1.8,-1.4C8,9.7 7,8.5 7,7V4H6V2z" />
+          </vector>
+          RZX_EOF
           cat > 'app/src/main/res/drawable/ic_play.xml' <<'RZX_EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
