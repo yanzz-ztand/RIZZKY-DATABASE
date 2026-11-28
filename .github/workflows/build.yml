@@ -1282,6 +1282,7 @@ jobs:
               private var notifAsked = false
               private lateinit var adbLog: TextView
               private lateinit var readyPill: TextView
+              private lateinit var closeServerBtn: Button
               private lateinit var statServer: TextView
               private lateinit var statApps: TextView
               private lateinit var statSub: TextView
@@ -1530,7 +1531,7 @@ jobs:
                   statApps = tv("0", 26f, white, true)
                   statSub = tv("", 12f, cyan)
                   val statRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                  statRow.addView(statCard("RIZZXY STORE", statServer, tv("Total tersedia", 12f, cyan)),
+                  statRow.addView(statCard("RIZZXY ADVANCE", statServer, tv("Tersedia", 12f, cyan)),
                       LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
                   statRow.addView(statCard("APLIKASI", statApps, statSub),
                       LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
@@ -1569,7 +1570,9 @@ jobs:
                   profCol.addView(profDev)
                   profCol.addView(profBat)
                   profRow.addView(profCol, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
-                  headCard.addView(profRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                  root.addView(profRow, 0, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                  closeServerBtn = colorBtn("CLOSE SERVER", 0xFF7F1D1D.toInt()) { closeRun() }
+                  root.addView(closeServerBtn, 1, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(10) })
                   val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                   listOf("NORMAL", "DATA", "ADB/ROOT").forEachIndexed { i, name ->
                       val b = mkBtn(name) { tab = tabIds[i]; refresh() }
@@ -1581,7 +1584,7 @@ jobs:
                       })
                   }
                   headCard.addView(tabRow)
-                  root.addView(headCard)
+                  
                   banner = TextView(this).apply {
                       setTextColor(red); textSize = 11f
                       setPadding(dp(4), dp(8), dp(4), dp(4))
@@ -1649,9 +1652,7 @@ jobs:
                   })
                   cloneCard.addView(softBtn("BUKA") { openCloneDialog() })
                   serverPane.addView(cloneCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-                  serverPane.addView(colorBtn("CLOSE APK", 0xFF7F1D1D.toInt()) { closeRun() },
-                      LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
-                  root.addView(serverPane, LinearLayout.LayoutParams(-1, 0, 1f))
+                                    root.addView(serverPane, LinearLayout.LayoutParams(-1, 0, 1f))
                   // ===== panel DATA =====
                   dataPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                   val fRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -2057,6 +2058,95 @@ jobs:
                       render()
                   }
               }
+              private fun openAppPicker(preselected: Set<String>, onDone: (List<String>) -> Unit) {
+                  val rows = all.filter { (!it.system && it.pkg != packageName) || it.pkg in preselected }
+                  val chosen = LinkedHashSet<String>(preselected.filter { p -> rows.any { it.pkg == p } })
+                  var list: List<AppRow> = rows
+                  var adapterRef: BaseAdapter? = null
+                  val box = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(22), dp(22), dp(22), dp(14))
+                      background = shape(Theme.s(0xFF120A21.toInt()), 28, 1, line)
+                  }
+                  box.addView(tv("Pilih aplikasi", 22f, 0xFFFFFFFF.toInt(), true))
+                  val search = field("Cari aplikasi", false)
+                  box.addView(search, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+                  val allRow = tv("", 14f, white, true).apply { setPadding(dp(2), dp(14), dp(2), dp(10)) }
+                  box.addView(allRow)
+                  val okBtn = tv("", 14f, Theme.t(0xFF1E0B3A.toInt()), true).apply {
+                      gravity = Gravity.CENTER
+                      background = shape(cyan, 14)
+                      setPadding(dp(18), dp(12), dp(18), dp(12))
+                  }
+                  fun render() {
+                      val allOn = list.isNotEmpty() && list.all { it.pkg in chosen }
+                      allRow.text = Icons.label(this, if (allOn) R.drawable.ic_check_on else R.drawable.ic_check_off,
+                          "Pilih semua (${chosen.size}/${rows.size})", if (allOn) cyan else muted, 22)
+                      okBtn.text = "PILIH ${chosen.size}"
+                      adapterRef?.notifyDataSetChanged()
+                  }
+                  val adapter = object : BaseAdapter() {
+                      override fun getCount() = list.size
+                      override fun getItem(i: Int) = list[i]
+                      override fun getItemId(i: Int) = i.toLong()
+                      override fun getView(i: Int, convert: View?, parent: ViewGroup): View {
+                          val r = list[i]
+                          val on = r.pkg in chosen
+                          val row = LinearLayout(this@MainActivity).apply {
+                              orientation = LinearLayout.HORIZONTAL
+                              gravity = Gravity.CENTER_VERTICAL
+                              setPadding(dp(2), dp(9), dp(2), dp(9))
+                              setOnClickListener { if (!chosen.add(r.pkg)) chosen.remove(r.pkg); render() }
+                          }
+                          row.addView(vecIcon(if (on) R.drawable.ic_check_on else R.drawable.ic_check_off, if (on) cyan else muted),
+                              LinearLayout.LayoutParams(dp(26), dp(26)))
+                          val names = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                          names.addView(tv(r.label, 15f, 0xFFFFFFFF.toInt(), true).apply { setSingleLine() })
+                          names.addView(tv(r.pkg, 11f, muted).apply { setSingleLine() })
+                          row.addView(names, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(16) })
+                          return row
+                      }
+                  }
+                  adapterRef = adapter
+                  val lv = ListView(this)
+                  lv.adapter = adapter
+                  lv.divider = null
+                  lv.selector = ColorDrawable(Color.TRANSPARENT)
+                  allRow.setOnClickListener {
+                      val allOn = list.isNotEmpty() && list.all { it.pkg in chosen }
+                      val ids = list.map { it.pkg }
+                      if (allOn) chosen.removeAll(ids.toSet()) else chosen.addAll(ids)
+                      render()
+                  }
+                  search.addTextChangedListener(object : TextWatcher {
+                      override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                      override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                      override fun afterTextChanged(s: Editable?) {
+                          val q = s?.toString().orEmpty().trim()
+                          list = rows.filter { q.isEmpty() || it.label.contains(q, true) || it.pkg.contains(q, true) }
+                          render()
+                      }
+                  })
+                  box.addView(lv, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.45).toInt()))
+                  val d = AlertDialog.Builder(this).setView(box).create()
+                  val cancel = tv("BATAL", 14f, muted, true).apply {
+                      gravity = Gravity.CENTER
+                      setPadding(dp(18), dp(12), dp(18), dp(12))
+                      setOnClickListener { d.dismiss() }
+                  }
+                  okBtn.setOnClickListener { d.dismiss(); onDone(chosen.toList()) }
+                  val actions = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                  }
+                  actions.addView(cancel)
+                  actions.addView(okBtn, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+                  box.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+                  render()
+                  d.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                  d.show()
+                  d.window?.setLayout((resources.displayMetrics.widthPixels * 0.92).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+              }
               private fun openProfileMenu() {
                   fancyDialog("PROFIL", "ATUR TAMPILAN AKUN", R.drawable.ic_settings) { box, d ->
                       val gap = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
@@ -2175,10 +2265,11 @@ jobs:
               }
               private fun updateStats() {
                   if (!::statServer.isInitialized) return
-                  statServer.text = (serversOf("normal") + serversOf("advance")).distinct().size.toString()
+                  statServer.text = serversOf("advance").size.toString()
                   statApps.text = all.size.toString()
                   statSub.text = when (tab) { 0 -> "Mode NORMAL"; 1 -> "Mode ADVANCE"; 2 -> "Mode DATA"; 3 -> "Mode ADB/ROOT"; else -> "Mode GIFT" }
                   val ready = dpm.isDeviceOwnerApp(packageName) || (if (rootMode()) RootHelper.rooted == true else AdbHelper.connected)
+                  closeServerBtn.visibility = if (tab == 0 || tab == 1 || tab == 4) View.VISIBLE else View.GONE
                   readyPill.text = if (ready) "●  READY" else "●  SETUP"
                   readyPill.setTextColor(if (ready) 0xFF4ADE80.toInt() else 0xFFFBBF24.toInt())
                   readyPill.background = shape(if (ready) 0xFF14301F.toInt() else 0xFF3A2A0F.toInt(), 20)
@@ -2996,6 +3087,16 @@ jobs:
                       v.setTextColor(if (on) darkTxt else white)
                   }
                   // ===== ADB =====
+                  box.addView(label("HALAMAN"))
+                  val pageCard = cardBox()
+                  val pageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  listOf("NORMAL" to 0, "ADVANCE" to 1, "DATA" to 2, "ADB/ROOT" to 3).forEach { (nm, id) ->
+                      val pc = chip(nm) { tab = id; refresh(); dlg?.dismiss() }
+                      styleSuf(pc, tab == id)
+                      pageRow.addView(pc, LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+                  }
+                  pageCard.addView(pageRow)
+                  box.addView(pageCard)
                   box.addView(label("ADB"))
                   val adbCard = cardBox()
                   val modeChips = ArrayList<TextView>()
@@ -3076,18 +3177,33 @@ jobs:
                   fun section(t: String, title: String) {
                       box.addView(label(title))
                       val c = cardBox()
-                      fun addField(f: String, lb: String) {
-                          c.addView(small(lb))
-                          val e = field("", false)
-                          e.setText(Cfg.get(this, t, f))
-                          fields.add(Triple(t, f, e))
-                          c.addView(e)
-                      }
-                      addField("prefix", "AWALAN PAKET")
-                      c.addView(small("AKHIRAN (KETUK UNTUK PILIH)"))
-                      c.addView(suffixPicker(t))
-                      addField("extras", "PAKET TAMBAHAN (PISAH KOMA)")
-                      addField("act", "NAMA ACTIVITY PEMBUKA")
+                      val prefixEt = field("", false)
+                      prefixEt.setText(Cfg.get(this, t, "prefix"))
+                      fields.add(Triple(t, "prefix", prefixEt))
+                      val extrasEt = field("", false)
+                      extrasEt.setText(Cfg.get(this, t, "extras"))
+                      fields.add(Triple(t, "extras", extrasEt))
+                      val picked = LinkedHashSet<String>(Cfg.packages(this, t, all.map { it.pkg }).filter { it in installedSet })
+                      c.addView(small("APLIKASI SERVER"))
+                      val info = tv("", 12f, white, true).apply { setPadding(dp(2), dp(4), 0, dp(8)) }
+                      fun renderInfo() { info.text = "${picked.size} aplikasi dipilih" }
+                      c.addView(info)
+                      c.addView(softBtn("PILIH APK") {
+                          openAppPicker(picked) { res ->
+                              picked.clear(); picked.addAll(res)
+                              prefixEt.setText("")
+                              extrasEt.setText(res.joinToString(","))
+                              sufSel[t] = LinkedHashSet<String>()
+                              sufExtra[t] = emptyList<String>()
+                              renderInfo()
+                          }
+                      }, LinearLayout.LayoutParams(-1, -2))
+                      c.addView(small("NAMA ACTIVITY PEMBUKA"))
+                      val actEt = field("", false)
+                      actEt.setText(Cfg.get(this, t, "act"))
+                      fields.add(Triple(t, "act", actEt))
+                      c.addView(actEt)
+                      renderInfo()
                       box.addView(c)
                   }
                   section("normal", "SERVER NORMAL")
