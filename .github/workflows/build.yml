@@ -1283,6 +1283,21 @@ jobs:
               private lateinit var adbLog: TextView
               private lateinit var readyPill: TextView
               private lateinit var closeServerBtn: Button
+              private lateinit var pageBar: LinearLayout
+              private lateinit var pageTitle: TextView
+              private val homeOnly = mutableListOf<View>()
+              private val segBtns = mutableListOf<Button>()
+              private var arrowTv: TextView? = null
+              private var arrowStep = 0
+              private val arrowH = android.os.Handler(android.os.Looper.getMainLooper())
+              private val arrowRun = object : Runnable {
+                  override fun run() {
+                      val t = arrowTv ?: return
+                      arrowStep = (arrowStep + 1) % 10
+                      t.text = "=".repeat(arrowStep) + ">" + " ".repeat(9 - arrowStep)
+                      arrowH.postDelayed(this, 110)
+                  }
+              }
               private lateinit var statServer: TextView
               private lateinit var statApps: TextView
               private lateinit var statSub: TextView
@@ -1328,11 +1343,14 @@ jobs:
               override fun onPause() {
                   tickH.removeCallbacks(tick)
                   videoBg?.pausePlayback()
+                  arrowH.removeCallbacks(arrowRun)
                   super.onPause()
               }
               override fun onResume() {
                   super.onResume()
                   videoBg?.resumePlayback()
+                  arrowH.removeCallbacks(arrowRun)
+                  arrowH.postDelayed(arrowRun, 110)
                   refreshProfile()
                   tickH.removeCallbacks(tick)
                   tickH.postDelayed(tick, 10_000)
@@ -1499,7 +1517,15 @@ jobs:
                       setSingleLine()
                       setOnLongClickListener { confirmReleaseOwner(); true }
                   })
-                  titleCol.addView(tv("VIRTUAL APP SPACE", 11f, cyan, true).apply { letterSpacing = 0.2f })
+                  val subRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                  subRow.addView(tv("CREATE YOU SERVER", 11f, cyan, true).apply { letterSpacing = 0.12f })
+                  val arrow = tv(">", 11f, green, true).apply {
+                      typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                      setPadding(dp(8), 0, 0, 0)
+                  }
+                  arrowTv = arrow
+                  subRow.addView(arrow)
+                  titleCol.addView(subRow)
                   headRow.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
                   headRow.addView(iconBtn(R.drawable.ic_refresh, cyan) {
                       loadAppsAsync { refresh(); toast("Daftar aplikasi dimuat ulang") }
@@ -1512,13 +1538,14 @@ jobs:
                       }
                       headRow.addView(snd)
                   }
-                  readyPill = tv("READY", 12f, 0xFF4ADE80.toInt(), true).apply {
+                  readyPill = tv("●  VERIFIKASI", 11f, 0xFFF87171.toInt(), true).apply {
                       gravity = Gravity.CENTER
                       setPadding(dp(14), dp(9), dp(14), dp(9))
                       background = shape(0xFF14301F.toInt(), 20)
                   }
-                  headRow.addView(readyPill, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
+                  headRow.addView(iconBtn(R.drawable.ic_nav_wallpaper, cyan) { openTheme() })
                   root.addView(headRow)
+                  homeOnly.add(headRow)
                   fun statCard(label: String, vTv: TextView, sTv: TextView): LinearLayout = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
                       background = shape(card, 20, 1, line)
@@ -1536,6 +1563,7 @@ jobs:
                   statRow.addView(statCard("APLIKASI", statApps, statSub),
                       LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
                   root.addView(statRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                  homeOnly.add(statRow)
                   val headCard = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
                       background = shape(card, 20, 1, line)
@@ -1570,9 +1598,24 @@ jobs:
                   profCol.addView(profDev)
                   profCol.addView(profBat)
                   profRow.addView(profCol, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
+                  profRow.addView(readyPill, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
                   root.addView(profRow, 0, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
                   closeServerBtn = colorBtn("CLOSE SERVER", 0xFF7F1D1D.toInt()) { closeRun() }
                   root.addView(closeServerBtn, 1, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(10) })
+                  homeOnly.add(profRow)
+                  pageBar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(4), dp(4), dp(4), dp(12))
+                      visibility = View.GONE
+                  }
+                  pageBar.addView(tv("‹", 32f, cyan, true).apply {
+                      setPadding(dp(6), 0, dp(18), dp(4))
+                      setOnClickListener { tab = 0; refresh() }
+                  })
+                  pageTitle = tv("", 22f, white, true)
+                  pageBar.addView(pageTitle)
+                  root.addView(pageBar, 0, LinearLayout.LayoutParams(-1, -2))
                   val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                   listOf("NORMAL", "DATA", "ADB/ROOT").forEachIndexed { i, name ->
                       val b = mkBtn(name) { tab = tabIds[i]; refresh() }
@@ -1603,6 +1646,14 @@ jobs:
                   pill(allBtn, false); pill(noneBtn, false)
                   head.addView(allBtn)
                   head.addView(noneBtn)
+                  val segRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  listOf("NORMAL" to 0, "ADVANCE" to 1).forEach { (nm, id) ->
+                      val sb = mkBtn(nm) { tab = id; refresh() }
+                      sb.textSize = 12f
+                      segBtns += sb
+                      segRow.addView(sb, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+                  }
+                  serverPane.addView(segRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
                   serverPane.addView(head, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
                   srvAdapter = ServerAdapter()
                   val srvList = ListView(this).also { fxList(it) }
@@ -1632,26 +1683,7 @@ jobs:
                   })
                   autoCard.addView(softBtn("START") { startRun() })
                   serverPane.addView(autoCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-                  // kartu CLONE APK
-                  val cloneCard = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                      background = shape(card, 16, 1, line)
-                      setPadding(dp(12), dp(12), dp(12), dp(12))
-                      setOnClickListener { openCloneDialog() }
-                  }
-                  val cloneIcon = vecIcon(R.drawable.ic_reset, cyan, 10).apply {
-                      background = shape(cardDark, 12, 1, line)
-                  }
-                  cloneCard.addView(cloneIcon, LinearLayout.LayoutParams(dp(44), dp(44)))
-                  val cloneTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                  cloneTexts.addView(tv("CLONE APK", 13f, white, true).apply { setSingleLine() })
-                  cloneTexts.addView(tv("Salin aplikasi otomatis, maks 10", 10f, muted).apply { setSingleLine() })
-                  cloneCard.addView(cloneTexts, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                      leftMargin = dp(12); rightMargin = dp(8)
-                  })
-                  cloneCard.addView(softBtn("BUKA") { openCloneDialog() })
-                  serverPane.addView(cloneCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                  
                                     root.addView(serverPane, LinearLayout.LayoutParams(-1, 0, 1f))
                   // ===== panel DATA =====
                   dataPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1723,7 +1755,6 @@ jobs:
                   val navDefs = listOf<Triple<String, Int, () -> Unit>>(
                       Triple("Home", R.drawable.ic_nav_home, { tab = 0; refresh() }),
                       Triple("Advance", R.drawable.ic_nav_game, { tab = 1; refresh() }),
-                      Triple("Wallpaper", R.drawable.ic_nav_wallpaper, { openTheme() }),
                       Triple("Settings", R.drawable.ic_nav_settings, { openSettings() })
                   )
                   navDefs.forEach { (name, res, act) ->
@@ -1899,7 +1930,7 @@ jobs:
               }
               /** Warnai dialog bawaan Android sesuai tema (panggil SETELAH show). */
               private fun themeDialog(d: AlertDialog) {
-                  d.window?.setBackgroundDrawable(shape(Theme.s(0xFF120A21.toInt()), 24, 1, line))
+                  d.window?.setBackgroundDrawable(shape(Theme.t(0xFF120A21.toInt()), 24, 1, line))
                   val tid = resources.getIdentifier("alertTitle", "id", "android")
                   if (tid != 0) d.findViewById<TextView>(tid)?.apply {
                       setTextColor(0xFFFFFFFF.toInt()); typeface = Typeface.DEFAULT_BOLD
@@ -1914,7 +1945,7 @@ jobs:
                   val box = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
                       setPadding(dp(18), dp(18), dp(18), dp(16))
-                      background = shape(Theme.s(0xFF120A21.toInt()), 24, 1, line)
+                      background = shape(Theme.t(0xFF120A21.toInt()), 24, 1, line)
                   }
                   val top = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
@@ -2066,7 +2097,7 @@ jobs:
                   val box = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
                       setPadding(dp(22), dp(22), dp(22), dp(14))
-                      background = shape(Theme.s(0xFF120A21.toInt()), 28, 1, line)
+                      background = shape(Theme.t(0xFF120A21.toInt()), 28, 1, line)
                   }
                   box.addView(tv("Pilih aplikasi", 22f, 0xFFFFFFFF.toInt(), true))
                   val search = field("Cari aplikasi", false)
@@ -2255,6 +2286,7 @@ jobs:
                   dataAdapter.notifyDataSetChanged()
               }
               private fun updateNav() {
+                  segBtns.forEachIndexed { i, b -> pill(b, i == tab) }
                   for (i in navIcons.indices) {
                       val on = (i == 0 && tab != 1) || (i == 1 && tab == 1)
                       navPills[i].background = if (on) shape(Theme.t(0xFF2E1B5C.toInt()), 16) else null
@@ -2270,9 +2302,24 @@ jobs:
                   statSub.text = when (tab) { 0 -> "Mode NORMAL"; 1 -> "Mode ADVANCE"; 2 -> "Mode DATA"; 3 -> "Mode ADB/ROOT"; else -> "Mode GIFT" }
                   val ready = dpm.isDeviceOwnerApp(packageName) || (if (rootMode()) RootHelper.rooted == true else AdbHelper.connected)
                   closeServerBtn.visibility = if (tab == 0 || tab == 1 || tab == 4) View.VISIBLE else View.GONE
-                  readyPill.text = if (ready) "●  READY" else "●  SETUP"
-                  readyPill.setTextColor(if (ready) 0xFF4ADE80.toInt() else 0xFFFBBF24.toInt())
-                  readyPill.background = shape(if (ready) 0xFF14301F.toInt() else 0xFF3A2A0F.toInt(), 20)
+                  val checks = listOf(
+                      "Overlay" to Settings.canDrawOverlays(this),
+                      "Aksesibilitas" to accEnabled(),
+                      "Notifikasi" to (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED),
+                      "ADB/Root/Owner" to ready
+                  )
+                  val okN = checks.count { it.second }
+                  val vc = if (okN == checks.size) 0xFF4ADE80.toInt() else if (okN == 0) 0xFFF87171.toInt() else 0xFFFBBF24.toInt()
+                  val vb = if (okN == checks.size) 0xFF14301F.toInt() else if (okN == 0) 0xFF3A1414.toInt() else 0xFF3A2A0F.toInt()
+                  readyPill.text = "●  VERIFIKASI"
+                  readyPill.setTextColor(vc)
+                  readyPill.background = shape(vb, 20)
+                  val missing = checks.filter { !it.second }.joinToString(", ") { it.first }
+                  readyPill.setOnClickListener { toast(if (missing.isEmpty()) "Semua izin sudah aktif" else "Belum aktif: $missing") }
+                  val onPage = tab == 2 || tab == 3
+                  pageBar.visibility = if (onPage) View.VISIBLE else View.GONE
+                  pageTitle.text = if (tab == 2) "DATA" else "ADB / ROOT"
+                  homeOnly.forEach { it.visibility = if (onPage) View.GONE else View.VISIBLE }
               }
               private fun updateBanner() {
                   val msg = when {
@@ -2496,7 +2543,7 @@ jobs:
                   val box = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
                       setPadding(dp(18), dp(18), dp(18), dp(14))
-                      background = shape(Theme.s(0xFF120A21.toInt()), 24, 1, line)
+                      background = shape(Theme.t(0xFF120A21.toInt()), 24, 1, line)
                   }
                   // judul + DEFAULT
                   val top = LinearLayout(this).apply {
@@ -3049,6 +3096,25 @@ jobs:
               }
               // ===== pengaturan paket =====
               private fun openSettings() {
+                  fancyDialog("PENGATURAN", "PILIH MENU", R.drawable.ic_settings) { box, d ->
+                      fun row(title: String, sub: String, act: () -> Unit) {
+                          box.addView(menuRow(title, sub, white) { d.dismiss(); act() },
+                              LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+                      }
+                      row("Server Normal", "Pilih APK server normal") { openServerSettings("normal") }
+                      row("Server Advance", "Pilih APK server advance") { openServerSettings("advance") }
+                      row("ADB / Root", "Koneksi ADB, root, Device Owner") { tab = 3; refresh() }
+                      row("Data", "Reset data aplikasi terpilih") { tab = 2; refresh() }
+                      val close = tv("TUTUP", 13f, Theme.t(0xFFDDD6FE.toInt()), true).apply {
+                          gravity = Gravity.CENTER
+                          background = shape(cardDark, 16, 1, Theme.t(0xFF24173D.toInt()))
+                          setOnClickListener { d.dismiss() }
+                      }
+                      pressFx(close)
+                      box.addView(close, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(16) })
+                  }
+              }
+              private fun openServerSettings(only: String) {
                   var dlg: AlertDialog? = null
                   val fields = mutableListOf<Triple<String, String, EditText>>()
                   val sufSel = HashMap<String, LinkedHashSet<String>>()
@@ -3059,7 +3125,7 @@ jobs:
                   val box = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
                       setPadding(dp(18), dp(18), dp(18), dp(14))
-                      background = shape(Theme.s(0xFF120A21.toInt()), 24, 1, line)
+                      background = shape(Theme.t(0xFF120A21.toInt()), 24, 1, line)
                   }
                   // judul
                   val top = LinearLayout(this).apply {
@@ -3072,7 +3138,7 @@ jobs:
                   top.addView(topIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
                   val topTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                   topTexts.addView(tv("PENGATURAN", 18f, 0xFFFFFFFF.toInt(), true))
-                  topTexts.addView(tv("PAKET SERVER & ADB", 10f, muted))
+                  topTexts.addView(tv("PILIH APK SERVER", 10f, muted))
                   top.addView(topTexts, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
                   box.addView(top)
                   fun label(s: String) = tv(s, 12f, cyan, true).apply { setPadding(dp(2), dp(16), 0, dp(8)) }
@@ -3087,18 +3153,7 @@ jobs:
                       v.setTextColor(if (on) darkTxt else white)
                   }
                   // ===== ADB =====
-                  box.addView(label("HALAMAN"))
-                  val pageCard = cardBox()
-                  val pageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                  listOf("NORMAL" to 0, "ADVANCE" to 1, "DATA" to 2, "ADB/ROOT" to 3).forEach { (nm, id) ->
-                      val pc = chip(nm) { tab = id; refresh(); dlg?.dismiss() }
-                      styleSuf(pc, tab == id)
-                      pageRow.addView(pc, LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
-                  }
-                  pageCard.addView(pageRow)
-                  box.addView(pageCard)
-                  box.addView(label("ADB"))
-                  val adbCard = cardBox()
+                                    val adbCard = cardBox()
                   val modeChips = ArrayList<TextView>()
                   fun renderMode() { modeChips.forEachIndexed { i, c -> styleSuf(c, (i == 1) == rootMode()) } }
                   val modeRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -3119,7 +3174,7 @@ jobs:
                   }
                   settingsBtn = cb
                   adbCard.addView(cb, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(6) })
-                  box.addView(adbCard)
+                  
                   // ===== pilih akhiran: huruf + angka, tinggal ketuk =====
                   fun suffixPicker(t: String): View {
                       val all = "0123456789abcdefghijklmnopqrstuvwxyz".map { it.toString() }
@@ -3206,8 +3261,8 @@ jobs:
                       renderInfo()
                       box.addView(c)
                   }
-                  section("normal", "SERVER NORMAL")
-                  section("advance", "SERVER ADVANCE")
+                  section(only, if (only == "normal") "SERVER NORMAL" else "SERVER ADVANCE")
+                  
                   // tombol bawah
                   val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                   val defBtn = tv("DEFAULT", 12f, white, true).apply {
