@@ -1,1146 +1,286 @@
-name: Build Rizzxy Music APK
+name: Build Ling Auto Sword APK
 
 on:
-  push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  push:
+    branches: [ main ]
 
 jobs:
   build:
-    name: Generate & Build Debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Generate project files
+      - name: Generate Android project from this workflow
+        shell: bash
         run: |
-          set -e
-          mkdir -p app/src/main/java/com/rizzxy/music/{data,player,ui} app/src/main/res/drawable
+          mkdir -p app/src/main/java/com/example/lingautosword
+          mkdir -p app/src/main/res/xml app/src/main/res/values
 
-          cat > settings.gradle.kts <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
+              repositories { google(); mavenCentral() }
           }
-          rootProject.name = "RizzxyMusic"
-          include(":app")
+          rootProject.name = "LingAutoSword"
+          include ':app'
           EOF
 
-          cat > build.gradle.kts <<'EOF'
+          cat > build.gradle <<'EOF'
           plugins {
-              id("com.android.application") version "8.7.0" apply false
-              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
-              id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+              id 'com.android.application' version '8.6.1' apply false
           }
           EOF
 
           cat > gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
           android.useAndroidX=true
-          kotlin.code.style=official
-          android.nonTransitiveRClass=true
           EOF
 
-          cat > app/build.gradle.kts <<'EOF'
-          plugins {
-              id("com.android.application")
-              id("org.jetbrains.kotlin.android")
-              id("org.jetbrains.kotlin.plugin.compose")
-          }
-
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
           android {
-              namespace = "com.rizzxy.music"
-              compileSdk = 35
-
+              namespace 'com.example.lingautosword'
+              compileSdk 35
               defaultConfig {
-                  applicationId = "com.rizzxy.music"
-                  minSdk = 26
-                  targetSdk = 35
-                  versionCode = 1
-                  versionName = "1.0"
+                  applicationId 'com.example.lingautosword'
+                  minSdk 26
+                  targetSdk 28
+                  versionCode 1
+                  versionName '1.0'
               }
-
-              buildFeatures { compose = true }
-
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-              kotlinOptions { jvmTarget = "17" }
-          }
-
-          dependencies {
-              implementation("androidx.core:core-ktx:1.13.1")
-              implementation("androidx.activity:activity-compose:1.9.2")
-              implementation(platform("androidx.compose:compose-bom:2024.09.02"))
-              implementation("androidx.compose.ui:ui")
-              implementation("androidx.compose.material3:material3")
-              implementation("androidx.compose.material:material-icons-extended")
-              implementation("io.coil-kt:coil-compose:2.7.0")
-              implementation("androidx.media3:media3-exoplayer:1.4.1")
           }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <uses-permission android:name="android.permission.INTERNET" />
-
-              <application
-                  android:label="Rizzxy Music"
-                  android:supportsRtl="true"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
-
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true"
-                      android:windowSoftInputMode="adjustResize">
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+              <application android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                  android:label="Ling Auto Sword" android:allowBackup="false">
+                  <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
                   </activity>
+                  <service android:name=".TapService"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService"/>
+                      </intent-filter>
+                      <meta-data android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_config"/>
+                  </service>
+                  <service android:name=".FloatingService" android:exported="false"/>
               </application>
           </manifest>
           EOF
 
-          cat > app/src/main/res/drawable/ic_search.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="24dp"
-              android:height="24dp"
-              android:viewportWidth="24"
-              android:viewportHeight="24">
-              <path
-                  android:fillColor="#FF000000"
-                  android:pathData="M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z" />
-          </vector>
+          cat > app/src/main/res/xml/accessibility_config.xml <<'EOF'
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeAllMask"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:notificationTimeout="50"
+              android:canPerformGestures="true"
+              android:description="@string/accessibility_description"/>
           EOF
 
-          cat > app/src/main/java/com/rizzxy/music/data/Track.kt <<'EOF'
-          package com.rizzxy.music.data
-
-          import org.json.JSONObject
-
-          data class Track(
-              val id: String,
-              val title: String,
-              val thumbnail: String,
-              val audioUrl: String,
-              val localPath: String? = null
-          ) {
-              val isDownloaded: Boolean get() = localPath != null
-
-              fun toJson(): JSONObject = JSONObject()
-                  .put("id", id)
-                  .put("title", title)
-                  .put("thumbnail", thumbnail)
-                  .put("audioUrl", audioUrl)
-                  .put("localPath", localPath ?: JSONObject.NULL)
-
-              companion object {
-                  fun fromJson(o: JSONObject) = Track(
-                      id = o.getString("id"),
-                      title = o.getString("title"),
-                      thumbnail = o.getString("thumbnail"),
-                      audioUrl = o.getString("audioUrl"),
-                      localPath = if (o.isNull("localPath")) null else o.getString("localPath")
-                  )
-              }
-          }
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <resources>
+              <string name="app_name">Ling Auto Sword</string>
+              <string name="accessibility_description">Tap otomatis yang dimulai dan dihentikan pengguna.</string>
+          </resources>
           EOF
 
-          cat > app/src/main/java/com/rizzxy/music/data/MusicApi.kt <<'EOF'
-          package com.rizzxy.music.data
+          cat > app/src/main/java/com/example/lingautosword/MainActivity.java <<'EOF'
+          package com.example.lingautosword;
 
-          import org.json.JSONObject
-          import java.io.File
-          import java.net.HttpURLConnection
-          import java.net.URL
-          import java.net.URLEncoder
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.view.Gravity;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
 
-          object MusicApi {
-              private const val BASE = "https://api.ikyyxd.my.id"
+          public class MainActivity extends Activity {
+              @Override public void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setGravity(Gravity.CENTER);
+                  root.setPadding(28,28,28,28);
 
-              fun search(query: String): Track? {
-                  val q = URLEncoder.encode(query, "UTF-8")
-                  val json = JSONObject(get("$BASE/search/ytplayv4?q=$q"))
-                  if (!json.optBoolean("status")) return null
-                  val r = json.getJSONObject("result")
-                  return Track(
-                      id = r.getString("id"),
-                      title = r.getString("title"),
-                      thumbnail = r.getString("thumbnail"),
-                      audioUrl = r.getJSONObject("audio").getString("url")
-                  )
-              }
+                  TextView info = new TextView(this);
+                  info.setText("LING AUTO SWORD\\n\\n1. Aktifkan Accessibility.\\n2. Izinkan tampil di atas aplikasi.\\n3. Tampilkan tombol floating saat bermain.");
+                  info.setTextSize(18);
+                  root.addView(info);
 
-              fun download(track: Track, target: File) {
-                  val conn = (URL(track.audioUrl).openConnection() as HttpURLConnection).apply {
-                      connectTimeout = 15_000
-                      readTimeout = 60_000
-                  }
-                  try {
-                      conn.inputStream.use { input ->
-                          target.outputStream().use { input.copyTo(it) }
-                      }
-                  } finally {
-                      conn.disconnect()
-                  }
-              }
+                  Button access = new Button(this);
+                  access.setText("BUKA PENGATURAN ACCESSIBILITY");
+                  access.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                  root.addView(access);
 
-              private fun get(url: String): String {
-                  val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                      connectTimeout = 15_000
-                      readTimeout = 30_000
-                  }
-                  return try {
-                      conn.inputStream.bufferedReader().use { it.readText() }
-                  } finally {
-                      conn.disconnect()
-                  }
+                  Button overlay = new Button(this);
+                  overlay.setText("IZINKAN FLOATING WINDOW");
+                  overlay.setOnClickListener(v -> {
+                      if (!Settings.canDrawOverlays(this))
+                          startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                              Uri.parse("package:" + getPackageName())));
+                  });
+                  root.addView(overlay);
+
+                  Button launch = new Button(this);
+                  launch.setText("TAMPILKAN FLOATING BUTTON");
+                  launch.setOnClickListener(v -> {
+                      if (Settings.canDrawOverlays(this))
+                          startService(new Intent(this, FloatingService.class));
+                  });
+                  root.addView(launch);
+
+                  TextView note = new TextView(this);
+                  note.setText("\\nPROTOTYPE: tap berulang pada satu titik Skill 2. Belum mendeteksi pedang, belum menentukan arah skill, dan tidak menjalankan Ultimate otomatis.");
+                  root.addView(note);
+                  setContentView(root);
               }
           }
           EOF
 
-          cat > app/src/main/java/com/rizzxy/music/data/MusicStore.kt <<'EOF'
-          package com.rizzxy.music.data
+          cat > app/src/main/java/com/example/lingautosword/TapService.java <<'EOF'
+          package com.example.lingautosword;
 
-          import android.content.Context
-          import android.content.SharedPreferences
-          import androidx.compose.runtime.mutableStateListOf
-          import org.json.JSONArray
-          import java.io.File
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.GestureDescription;
+          import android.graphics.Path;
+          import android.view.accessibility.AccessibilityEvent;
 
-          object MusicStore {
-              private const val PREF = "music_store"
-              private lateinit var prefs: SharedPreferences
-              private lateinit var downloadDir: File
-
-              val saved = mutableStateListOf<Track>()
-              val downloads = mutableStateListOf<Track>()
-              val downloading = mutableStateListOf<String>()
-
-              fun init(context: Context) {
-                  prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-                  downloadDir = File(context.filesDir, "music").apply { mkdirs() }
-                  saved.clear()
-                  saved.addAll(load("saved"))
-                  downloads.clear()
-                  downloads.addAll(load("downloads"))
+          public class TapService extends AccessibilityService {
+              public static volatile TapService current;
+              @Override protected void onServiceConnected() {
+                  super.onServiceConnected();
+                  current = this;
               }
-
-              fun isSaved(id: String) = saved.any { it.id == id }
-
-              fun addSaved(track: Track) {
-                  if (isSaved(track.id)) return
-                  saved.add(0, track)
-                  persist()
+              @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
+              @Override public void onInterrupt() {}
+              @Override public void onDestroy() {
+                  current = null;
+                  super.onDestroy();
               }
-
-              fun removeSaved(id: String) {
-                  saved.removeAll { it.id == id }
-                  persist()
-              }
-
-              fun markDownloaded(track: Track, path: String) {
-                  val done = track.copy(localPath = path)
-                  downloads.removeAll { it.id == track.id }
-                  downloads.add(0, done)
-                  val idx = saved.indexOfFirst { it.id == track.id }
-                  if (idx >= 0) saved[idx] = done
-                  persist()
-              }
-
-              fun deleteAllDownloads() {
-                  downloads.forEach { t -> t.localPath?.let { File(it).delete() } }
-                  val ids = downloads.map { it.id }
-                  downloads.clear()
-                  ids.forEach { id ->
-                      val idx = saved.indexOfFirst { it.id == id }
-                      if (idx >= 0) saved[idx] = saved[idx].copy(localPath = null)
-                  }
-                  persist()
-              }
-
-              fun targetFileFor(track: Track) = File(downloadDir, "${track.id}.mp3")
-
-              private fun load(key: String): List<Track> {
-                  val raw = prefs.getString(key, null) ?: return emptyList()
-                  val arr = JSONArray(raw)
-                  return List(arr.length()) { Track.fromJson(arr.getJSONObject(it)) }
-              }
-
-              private fun persist() {
-                  prefs.edit()
-                      .putString("saved", JSONArray(saved.map { it.toJson() }).toString())
-                      .putString("downloads", JSONArray(downloads.map { it.toJson() }).toString())
-                      .apply()
+              public void tap(float x, float y) {
+                  Path path = new Path();
+                  path.moveTo(x,y);
+                  GestureDescription.StrokeDescription stroke =
+                      new GestureDescription.StrokeDescription(path,0,45);
+                  dispatchGesture(new GestureDescription.Builder().addStroke(stroke).build(),null,null);
               }
           }
           EOF
 
-          cat > app/src/main/java/com/rizzxy/music/player/AudioPlayer.kt <<'EOF'
-          package com.rizzxy.music.player
+          cat > app/src/main/java/com/example/lingautosword/FloatingService.java <<'EOF'
+          package com.example.lingautosword;
 
-          import android.content.Context
-          import android.net.Uri
-          import androidx.compose.runtime.mutableStateOf
-          import androidx.media3.common.MediaItem
-          import androidx.media3.common.Player
-          import androidx.media3.exoplayer.ExoPlayer
-          import com.rizzxy.music.data.Track
-          import java.io.File
+          import android.app.Service;
+          import android.content.Intent;
+          import android.graphics.PixelFormat;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.IBinder;
+          import android.os.Looper;
+          import android.view.Gravity;
+          import android.view.WindowManager;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.Toast;
 
-          object AudioPlayer {
-              private var exo: ExoPlayer? = null
-              val current = mutableStateOf<Track?>(null)
-              val isPlaying = mutableStateOf(false)
-
-              fun init(context: Context) {
-                  if (exo != null) return
-                  exo = ExoPlayer.Builder(context.applicationContext).build().apply {
-                      addListener(object : Player.Listener {
-                          override fun onIsPlayingChanged(playing: Boolean) {
-                              isPlaying.value = playing
-                          }
-                      })
+          public class FloatingService extends Service {
+              private WindowManager wm;
+              private LinearLayout panel;
+              private boolean running = false;
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              private final Runnable loop = new Runnable() {
+                  @Override public void run() {
+                      if (!running) return;
+                      TapService service = TapService.current;
+                      if (service == null) {
+                          running = false;
+                          Toast.makeText(FloatingService.this,"Aktifkan Accessibility dahulu",Toast.LENGTH_SHORT).show();
+                          return;
+                      }
+                      // Contoh koordinat landscape 1620x720. Kalibrasi diperlukan.
+                      service.tap(1350f,423f);
+                      handler.postDelayed(this,180);
                   }
+              };
+
+              @Override public int onStartCommand(Intent i,int f,int id) {
+                  if (panel == null) createPanel();
+                  return START_NOT_STICKY;
               }
 
-              fun play(track: Track) {
-                  val player = exo ?: return
-                  current.value = track
-                  val uri = track.localPath?.let { Uri.fromFile(File(it)) } ?: Uri.parse(track.audioUrl)
-                  player.setMediaItem(MediaItem.fromUri(uri))
-                  player.prepare()
-                  player.play()
+              private void createPanel() {
+                  wm = (WindowManager)getSystemService(WINDOW_SERVICE);
+                  panel = new LinearLayout(this);
+                  panel.setOrientation(LinearLayout.VERTICAL);
+                  panel.setPadding(8,8,8,8);
+                  panel.setBackgroundColor(0xDD202040);
+
+                  Button start = new Button(this);
+                  start.setText("START TAP");
+                  start.setOnClickListener(v -> {
+                      if (!running) {
+                          running = true;
+                          start.setText("TAP AKTIF");
+                          handler.post(loop);
+                      }
+                  });
+
+                  Button stop = new Button(this);
+                  stop.setText("STOP");
+                  stop.setOnClickListener(v -> {
+                      running = false;
+                      handler.removeCallbacks(loop);
+                      start.setText("START TAP");
+                  });
+
+                  Button close = new Button(this);
+                  close.setText("TUTUP");
+                  close.setOnClickListener(v -> stopSelf());
+
+                  panel.addView(start);
+                  panel.addView(stop);
+                  panel.addView(close);
+
+                  int type = Build.VERSION.SDK_INT >= 26
+                      ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                      : WindowManager.LayoutParams.TYPE_PHONE;
+                  WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                      PixelFormat.TRANSLUCENT);
+                  lp.gravity = Gravity.TOP | Gravity.END;
+                  lp.x = 16; lp.y = 160;
+                  wm.addView(panel,lp);
               }
 
-              fun replay() {
-                  exo?.apply { seekTo(0); play() }
+              @Override public void onDestroy() {
+                  running = false;
+                  handler.removeCallbacks(loop);
+                  if (panel != null && wm != null) wm.removeView(panel);
+                  panel = null;
+                  super.onDestroy();
               }
-
-              fun toggle() {
-                  exo?.let { if (it.isPlaying) it.pause() else it.play() }
-              }
-
-              fun release() {
-                  exo?.release()
-                  exo = null
-              }
+              @Override public IBinder onBind(Intent i) { return null; }
           }
           EOF
 
-          cat > app/src/main/java/com/rizzxy/music/ui/Theme.kt <<'EOF'
-          package com.rizzxy.music.ui
+      - name: Build APK
+        run: gradle --no-daemon assembleDebug
 
-          import androidx.compose.material3.MaterialTheme
-          import androidx.compose.material3.lightColorScheme
-          import androidx.compose.runtime.Composable
-          import androidx.compose.ui.graphics.Color
-          import androidx.compose.ui.unit.dp
-
-          object IOS {
-              val Background = Color(0xFFF2F2F7)
-              val Card = Color(0xFFFFFFFF)
-              val Accent = Color(0xFF007AFF)
-              val Secondary = Color(0xFF8E8E93)
-              val Separator = Color(0xFFE5E5EA)
-              val Red = Color(0xFFFF3B30)
-              val Radius = 20.dp
-          }
-
-          @Composable
-          fun IosTheme(content: @Composable () -> Unit) {
-              MaterialTheme(
-                  colorScheme = lightColorScheme(
-                      primary = IOS.Accent,
-                      background = IOS.Background,
-                      surface = IOS.Card,
-                      onSurface = Color.Black,
-                      onBackground = Color.Black
-                  ),
-                  content = content
-              )
-          }
-          EOF
-
-          cat > app/src/main/java/com/rizzxy/music/ui/Components.kt <<'EOF'
-          package com.rizzxy.music.ui
-
-          import androidx.compose.animation.core.animateDpAsState
-          import androidx.compose.animation.core.animateFloatAsState
-          import androidx.compose.animation.core.spring
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.clickable
-          import androidx.compose.foundation.interaction.MutableInteractionSource
-          import androidx.compose.foundation.interaction.collectIsPressedAsState
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.shape.RoundedCornerShape
-          import androidx.compose.material3.Text
-          import androidx.compose.runtime.*
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.composed
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.draw.scale
-          import androidx.compose.ui.draw.shadow
-          import androidx.compose.ui.graphics.Color
-          import androidx.compose.ui.text.font.FontWeight
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.unit.sp
-
-          fun Modifier.dynamicShadow(pressed: Boolean): Modifier = composed {
-              val elevation by animateDpAsState(
-                  targetValue = if (pressed) 4.dp else 14.dp,
-                  animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
-                  label = "elevation"
-              )
-              this.shadow(
-                  elevation = elevation,
-                  shape = RoundedCornerShape(IOS.Radius),
-                  ambientColor = Color.Black.copy(alpha = 0.10f),
-                  spotColor = Color.Black.copy(alpha = 0.18f)
-              )
-          }
-
-          @Composable
-          fun PressableCard(
-              modifier: Modifier = Modifier,
-              onClick: () -> Unit,
-              content: @Composable ColumnScope.() -> Unit
-          ) {
-              val interaction = remember { MutableInteractionSource() }
-              val pressed by interaction.collectIsPressedAsState()
-              val scale by animateFloatAsState(
-                  targetValue = if (pressed) 0.97f else 1f,
-                  animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
-                  label = "scale"
-              )
-              Column(
-                  modifier = modifier
-                      .scale(scale)
-                      .dynamicShadow(pressed)
-                      .clip(RoundedCornerShape(IOS.Radius))
-                      .background(IOS.Card)
-                      .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                      .padding(14.dp),
-                  content = content
-              )
-          }
-
-          @Composable
-          fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-              Text(
-                  text = text,
-                  fontSize = 13.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  color = IOS.Secondary,
-                  modifier = modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-              )
-          }
-
-          @Composable
-          fun LargeTitle(text: String, modifier: Modifier = Modifier) {
-              Text(
-                  text = text,
-                  fontSize = 34.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = Color.Black,
-                  modifier = modifier.padding(horizontal = 20.dp)
-              )
-          }
-          EOF
-
-          cat > app/src/main/java/com/rizzxy/music/ui/HomeScreen.kt <<'EOF'
-          package com.rizzxy.music.ui
-
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.lazy.LazyRow
-          import androidx.compose.foundation.lazy.items
-          import androidx.compose.foundation.shape.RoundedCornerShape
-          import androidx.compose.material3.*
-          import androidx.compose.runtime.Composable
-          import androidx.compose.ui.Alignment
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.layout.ContentScale
-          import androidx.compose.ui.res.painterResource
-          import androidx.compose.ui.text.font.FontWeight
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.unit.sp
-          import coil.compose.AsyncImage
-          import com.rizzxy.music.R
-          import com.rizzxy.music.data.MusicStore
-          import com.rizzxy.music.data.Track
-
-          @Composable
-          fun HomeScreen(onSearchClick: () -> Unit, onTrackClick: (Track) -> Unit) {
-              Column(
-                  Modifier
-                      .fillMaxSize()
-                      .background(IOS.Background)
-                      .padding(top = 16.dp)
-              ) {
-                  Row(
-                      Modifier.fillMaxWidth().padding(end = 16.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.SpaceBetween
-                  ) {
-                      LargeTitle("Home")
-                      IconButton(onClick = onSearchClick) {
-                          Icon(
-                              painter = painterResource(R.drawable.ic_search),
-                              contentDescription = "Search",
-                              tint = IOS.Accent
-                          )
-                      }
-                  }
-
-                  SectionTitle("ALBUM TERSIMPAN")
-
-                  if (MusicStore.saved.isEmpty()) {
-                      Text(
-                          "Belum ada album tersimpan. Cari musik lalu tekan Simpan.",
-                          color = IOS.Secondary,
-                          fontSize = 14.sp,
-                          modifier = Modifier.padding(horizontal = 20.dp)
-                      )
-                  } else {
-                      LazyRow(
-                          contentPadding = PaddingValues(horizontal = 20.dp),
-                          horizontalArrangement = Arrangement.spacedBy(14.dp)
-                      ) {
-                          items(MusicStore.saved, key = { it.id }) { track ->
-                              PressableCard(
-                                  modifier = Modifier.width(160.dp),
-                                  onClick = { onTrackClick(track) }
-                              ) {
-                                  AsyncImage(
-                                      model = track.thumbnail,
-                                      contentDescription = track.title,
-                                      contentScale = ContentScale.Crop,
-                                      modifier = Modifier
-                                          .fillMaxWidth()
-                                          .height(160.dp)
-                                          .clip(RoundedCornerShape(14.dp))
-                                  )
-                                  Spacer(Modifier.height(10.dp))
-                                  Text(
-                                      track.title,
-                                      maxLines = 2,
-                                      fontWeight = FontWeight.SemiBold,
-                                      fontSize = 14.sp
-                                  )
-                              }
-                          }
-                      }
-                  }
-              }
-          }
-          EOF
-
-          cat > app/src/main/java/com/rizzxy/music/ui/SearchScreen.kt <<'EOF'
-          package com.rizzxy.music.ui
-
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.lazy.LazyColumn
-          import androidx.compose.foundation.lazy.items
-          import androidx.compose.foundation.shape.RoundedCornerShape
-          import androidx.compose.foundation.text.KeyboardActions
-          import androidx.compose.foundation.text.KeyboardOptions
-          import androidx.compose.material.icons.Icons
-          import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-          import androidx.compose.material3.*
-          import androidx.compose.runtime.*
-          import androidx.compose.ui.Alignment
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.layout.ContentScale
-          import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-          import androidx.compose.ui.text.font.FontWeight
-          import androidx.compose.ui.text.input.ImeAction
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.unit.sp
-          import coil.compose.AsyncImage
-          import com.rizzxy.music.data.MusicApi
-          import com.rizzxy.music.data.Track
-          import kotlinx.coroutines.Dispatchers
-          import kotlinx.coroutines.launch
-          import kotlinx.coroutines.withContext
-
-          @Composable
-          fun SearchScreen(onBack: () -> Unit, onTrackClick: (Track) -> Unit) {
-              var query by remember { mutableStateOf("") }
-              var loading by remember { mutableStateOf(false) }
-              var results by remember { mutableStateOf<List<Track>>(emptyList()) }
-              var error by remember { mutableStateOf<String?>(null) }
-              val scope = rememberCoroutineScope()
-              val keyboard = LocalSoftwareKeyboardController.current
-
-              fun doSearch() {
-                  if (query.isBlank()) return
-                  keyboard?.hide()
-                  loading = true
-                  error = null
-                  scope.launch {
-                      try {
-                          val track = withContext(Dispatchers.IO) { MusicApi.search(query) }
-                          results = listOfNotNull(track)
-                          if (track == null) error = "Lagu tidak ditemukan"
-                      } catch (e: Exception) {
-                          results = emptyList()
-                          error = "Gagal memuat: ${e.message}"
-                      } finally {
-                          loading = false
-                      }
-                  }
-              }
-
-              Column(Modifier.fillMaxSize().background(IOS.Background).padding(top = 8.dp)) {
-                  Row(
-                      Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                      verticalAlignment = Alignment.CenterVertically
-                  ) {
-                      IconButton(onClick = onBack) {
-                          Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali", tint = IOS.Accent)
-                      }
-                      Text("Search", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                  }
-
-                  OutlinedTextField(
-                      value = query,
-                      onValueChange = { query = it },
-                      placeholder = { Text("Cari musik") },
-                      singleLine = true,
-                      shape = RoundedCornerShape(14.dp),
-                      colors = OutlinedTextFieldDefaults.colors(
-                          focusedBorderColor = IOS.Accent,
-                          unfocusedBorderColor = IOS.Separator,
-                          focusedContainerColor = IOS.Card,
-                          unfocusedContainerColor = IOS.Card
-                      ),
-                      keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                      keyboardActions = KeyboardActions(onSearch = { doSearch() }),
-                      modifier = Modifier
-                          .fillMaxWidth()
-                          .padding(horizontal = 16.dp, vertical = 8.dp)
-                  )
-
-                  if (loading) {
-                      Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                          CircularProgressIndicator(color = IOS.Accent)
-                      }
-                  }
-                  error?.let {
-                      Text(it, color = IOS.Secondary, modifier = Modifier.padding(20.dp))
-                  }
-
-                  LazyColumn(
-                      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                      verticalArrangement = Arrangement.spacedBy(12.dp)
-                  ) {
-                      items(results, key = { it.id }) { track ->
-                          PressableCard(
-                              modifier = Modifier.fillMaxWidth(),
-                              onClick = { onTrackClick(track) }
-                          ) {
-                              Row(verticalAlignment = Alignment.CenterVertically) {
-                                  AsyncImage(
-                                      model = track.thumbnail,
-                                      contentDescription = null,
-                                      contentScale = ContentScale.Crop,
-                                      modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp))
-                                  )
-                                  Spacer(Modifier.width(12.dp))
-                                  Text(
-                                      track.title,
-                                      fontWeight = FontWeight.SemiBold,
-                                      maxLines = 2,
-                                      modifier = Modifier.weight(1f)
-                                  )
-                              }
-                          }
-                      }
-                  }
-              }
-          }
-          EOF
-
-          cat > app/src/main/java/com/rizzxy/music/ui/DetailScreen.kt <<'EOF'
-          package com.rizzxy.music.ui
-
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.shape.RoundedCornerShape
-          import androidx.compose.material.icons.Icons
-          import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-          import androidx.compose.material.icons.rounded.*
-          import androidx.compose.material3.*
-          import androidx.compose.runtime.*
-          import androidx.compose.ui.Alignment
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.layout.ContentScale
-          import androidx.compose.ui.text.font.FontWeight
-          import androidx.compose.ui.text.style.TextAlign
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.unit.sp
-          import coil.compose.AsyncImage
-          import com.rizzxy.music.data.MusicApi
-          import com.rizzxy.music.data.MusicStore
-          import com.rizzxy.music.data.Track
-          import com.rizzxy.music.player.AudioPlayer
-          import kotlinx.coroutines.Dispatchers
-          import kotlinx.coroutines.launch
-          import kotlinx.coroutines.withContext
-
-          @Composable
-          fun DetailScreen(track: Track, onBack: () -> Unit) {
-              val scope = rememberCoroutineScope()
-              val current = AudioPlayer.current.value
-              val playing = AudioPlayer.isPlaying.value && current?.id == track.id
-              val saved = MusicStore.isSaved(track.id)
-              val downloading = MusicStore.downloading.contains(track.id)
-              val liveTrack = MusicStore.downloads.firstOrNull { it.id == track.id } ?: track
-
-              Column(
-                  Modifier
-                      .fillMaxSize()
-                      .background(IOS.Background)
-                      .padding(top = 8.dp, start = 20.dp, end = 20.dp)
-              ) {
-                  IconButton(onClick = onBack) {
-                      Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Kembali", tint = IOS.Accent)
-                  }
-
-                  Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                      Spacer(Modifier.height(12.dp))
-                      AsyncImage(
-                          model = track.thumbnail,
-                          contentDescription = track.title,
-                          contentScale = ContentScale.Crop,
-                          modifier = Modifier
-                              .size(260.dp)
-                              .dynamicShadow(pressed = false)
-                              .clip(RoundedCornerShape(IOS.Radius))
-                      )
-                      Spacer(Modifier.height(24.dp))
-                      Text(
-                          track.title,
-                          fontSize = 22.sp,
-                          fontWeight = FontWeight.Bold,
-                          textAlign = TextAlign.Center
-                      )
-                      Spacer(Modifier.height(4.dp))
-                      Text(
-                          if (liveTrack.isDownloaded) "Tersimpan di perangkat" else "Streaming",
-                          color = IOS.Secondary,
-                          fontSize = 14.sp
-                      )
-                      Spacer(Modifier.height(28.dp))
-
-                      Button(
-                          onClick = {
-                              if (current?.id == track.id) AudioPlayer.toggle()
-                              else AudioPlayer.play(liveTrack)
-                          },
-                          shape = RoundedCornerShape(16.dp),
-                          colors = ButtonDefaults.buttonColors(containerColor = IOS.Accent),
-                          modifier = Modifier.fillMaxWidth().height(52.dp)
-                      ) {
-                          Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
-                          Spacer(Modifier.width(8.dp))
-                          Text(if (playing) "Jeda" else "Putar", fontWeight = FontWeight.SemiBold)
-                      }
-
-                      Spacer(Modifier.height(12.dp))
-
-                      OutlinedButton(
-                          onClick = {
-                              AudioPlayer.play(liveTrack)
-                              AudioPlayer.replay()
-                          },
-                          shape = RoundedCornerShape(16.dp),
-                          modifier = Modifier.fillMaxWidth().height(52.dp)
-                      ) {
-                          Icon(Icons.Rounded.Replay, null)
-                          Spacer(Modifier.width(8.dp))
-                          Text("Putar Ulang", fontWeight = FontWeight.SemiBold)
-                      }
-
-                      Spacer(Modifier.height(20.dp))
-
-                      PressableCard(modifier = Modifier.fillMaxWidth(), onClick = {
-                          if (!liveTrack.isDownloaded && !downloading) {
-                              MusicStore.downloading.add(track.id)
-                              scope.launch {
-                                  try {
-                                      val file = MusicStore.targetFileFor(track)
-                                      withContext(Dispatchers.IO) { MusicApi.download(track, file) }
-                                      MusicStore.markDownloaded(track, file.absolutePath)
-                                  } catch (_: Exception) {
-                                  } finally {
-                                      MusicStore.downloading.remove(track.id)
-                                  }
-                              }
-                          }
-                      }) {
-                          Row(verticalAlignment = Alignment.CenterVertically) {
-                              Icon(Icons.Rounded.Download, null, tint = IOS.Accent)
-                              Spacer(Modifier.width(12.dp))
-                              Text(
-                                  when {
-                                      liveTrack.isDownloaded -> "Sudah didownload"
-                                      downloading -> "Mengunduh..."
-                                      else -> "Download music"
-                                  },
-                                  fontWeight = FontWeight.SemiBold,
-                                  modifier = Modifier.weight(1f)
-                              )
-                              if (downloading) CircularProgressIndicator(
-                                  modifier = Modifier.size(20.dp), strokeWidth = 2.dp
-                              )
-                          }
-                      }
-
-                      Spacer(Modifier.height(12.dp))
-
-                      PressableCard(modifier = Modifier.fillMaxWidth(), onClick = {
-                          if (saved) MusicStore.removeSaved(track.id) else MusicStore.addSaved(liveTrack)
-                      }) {
-                          Row(verticalAlignment = Alignment.CenterVertically) {
-                              Icon(
-                                  if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                  null,
-                                  tint = IOS.Accent
-                              )
-                              Spacer(Modifier.width(12.dp))
-                              Text(
-                                  if (saved) "Tersimpan di Saved List" else "Add to Saved List",
-                                  fontWeight = FontWeight.SemiBold
-                              )
-                          }
-                      }
-                  }
-              }
-          }
-          EOF
-
-          cat > app/src/main/java/com/rizzxy/music/ui/DownloadScreen.kt <<'EOF'
-          package com.rizzxy.music.ui
-
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.lazy.LazyColumn
-          import androidx.compose.foundation.lazy.items
-          import androidx.compose.foundation.shape.RoundedCornerShape
-          import androidx.compose.material.icons.Icons
-          import androidx.compose.material.icons.rounded.PlayArrow
-          import androidx.compose.material3.*
-          import androidx.compose.runtime.Composable
-          import androidx.compose.ui.Alignment
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.layout.ContentScale
-          import androidx.compose.ui.text.font.FontWeight
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.unit.sp
-          import coil.compose.AsyncImage
-          import com.rizzxy.music.data.MusicStore
-          import com.rizzxy.music.data.Track
-          import com.rizzxy.music.player.AudioPlayer
-
-          @Composable
-          fun DownloadScreen(onTrackClick: (Track) -> Unit) {
-              val count = MusicStore.downloads.size
-              Column(Modifier.fillMaxSize().background(IOS.Background).padding(top = 16.dp)) {
-                  LargeTitle("Download")
-                  Text(
-                      "$count judul tersimpan di memori download",
-                      color = IOS.Secondary,
-                      fontSize = 14.sp,
-                      modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                  )
-
-                  if (count == 0) {
-                      Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                          Text("Belum ada musik yang didownload", color = IOS.Secondary)
-                      }
-                  } else {
-                      LazyColumn(
-                          contentPadding = PaddingValues(16.dp),
-                          verticalArrangement = Arrangement.spacedBy(12.dp)
-                      ) {
-                          items(MusicStore.downloads, key = { it.id }) { track ->
-                              PressableCard(modifier = Modifier.fillMaxWidth(), onClick = { onTrackClick(track) }) {
-                                  Row(verticalAlignment = Alignment.CenterVertically) {
-                                      AsyncImage(
-                                          model = track.thumbnail,
-                                          contentDescription = null,
-                                          contentScale = ContentScale.Crop,
-                                          modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
-                                      )
-                                      Spacer(Modifier.width(12.dp))
-                                      Text(
-                                          track.title,
-                                          fontWeight = FontWeight.SemiBold,
-                                          maxLines = 2,
-                                          modifier = Modifier.weight(1f)
-                                      )
-                                      IconButton(onClick = { AudioPlayer.play(track) }) {
-                                          Icon(Icons.Rounded.PlayArrow, "Putar", tint = IOS.Accent)
-                                      }
-                                  }
-                              }
-                          }
-                      }
-                  }
-              }
-          }
-          EOF
-
-          cat > app/src/main/java/com/rizzxy/music/ui/SettingScreen.kt <<'EOF'
-          package com.rizzxy.music.ui
-
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.shape.CircleShape
-          import androidx.compose.material.icons.Icons
-          import androidx.compose.material.icons.rounded.Delete
-          import androidx.compose.material.icons.rounded.Person
-          import androidx.compose.material3.*
-          import androidx.compose.runtime.*
-          import androidx.compose.ui.Alignment
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.graphics.Color
-          import androidx.compose.ui.text.font.FontWeight
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.unit.sp
-          import com.rizzxy.music.data.MusicStore
-
-          @Composable
-          fun SettingScreen() {
-              var confirm by remember { mutableStateOf(false) }
-
-              Column(
-                  Modifier
-                      .fillMaxSize()
-                      .background(IOS.Background)
-                      .padding(top = 16.dp, start = 16.dp, end = 16.dp)
-              ) {
-                  LargeTitle("Setting")
-                  Spacer(Modifier.height(20.dp))
-
-                  PressableCard(modifier = Modifier.fillMaxWidth(), onClick = {}) {
-                      Row(verticalAlignment = Alignment.CenterVertically) {
-                          Box(
-                              Modifier.size(60.dp).clip(CircleShape).background(IOS.Accent),
-                              contentAlignment = Alignment.Center
-                          ) {
-                              Icon(Icons.Rounded.Person, null, tint = Color.White, modifier = Modifier.size(34.dp))
-                          }
-                          Spacer(Modifier.width(14.dp))
-                          Column {
-                              Text("Pengguna", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                              Text("Rizzxy Music", color = IOS.Secondary, fontSize = 14.sp)
-                          }
-                      }
-                  }
-
-                  Spacer(Modifier.height(20.dp))
-
-                  PressableCard(modifier = Modifier.fillMaxWidth(), onClick = { confirm = true }) {
-                      Row(verticalAlignment = Alignment.CenterVertically) {
-                          Icon(Icons.Rounded.Delete, null, tint = IOS.Red)
-                          Spacer(Modifier.width(12.dp))
-                          Text("Delete Download", color = IOS.Red, fontWeight = FontWeight.SemiBold)
-                      }
-                  }
-
-                  Spacer(Modifier.weight(1f))
-                  Text(
-                      "Version 1.0",
-                      color = IOS.Secondary,
-                      fontSize = 13.sp,
-                      modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 24.dp)
-                  )
-              }
-
-              if (confirm) {
-                  AlertDialog(
-                      onDismissRequest = { confirm = false },
-                      title = { Text("Hapus semua download?") },
-                      text = { Text("File musik yang tersimpan di perangkat akan dihapus.") },
-                      confirmButton = {
-                          TextButton(onClick = {
-                              MusicStore.deleteAllDownloads()
-                              confirm = false
-                          }) { Text("Hapus", color = IOS.Red) }
-                      },
-                      dismissButton = {
-                          TextButton(onClick = { confirm = false }) { Text("Batal") }
-                      }
-                  )
-              }
-          }
-          EOF
-
-          cat > app/src/main/java/com/rizzxy/music/MainActivity.kt <<'EOF'
-          package com.rizzxy.music
-
-          import android.os.Bundle
-          import androidx.activity.ComponentActivity
-          import androidx.activity.compose.BackHandler
-          import androidx.activity.compose.setContent
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.material.icons.Icons
-          import androidx.compose.material.icons.rounded.*
-          import androidx.compose.material3.*
-          import androidx.compose.runtime.*
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.graphics.vector.ImageVector
-          import com.rizzxy.music.data.MusicStore
-          import com.rizzxy.music.data.Track
-          import com.rizzxy.music.player.AudioPlayer
-          import com.rizzxy.music.ui.*
-
-          class MainActivity : ComponentActivity() {
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  MusicStore.init(this)
-                  AudioPlayer.init(this)
-                  setContent {
-                      IosTheme { App() }
-                  }
-              }
-
-              override fun onDestroy() {
-                  if (isFinishing) AudioPlayer.release()
-                  super.onDestroy()
-              }
-          }
-
-          private enum class Tab(val label: String, val icon: ImageVector) {
-              HOME("Home", Icons.Rounded.Home),
-              DOWNLOAD("Download", Icons.Rounded.Download),
-              SETTING("Setting", Icons.Rounded.Settings)
-          }
-
-          @Composable
-          private fun App() {
-              var tab by remember { mutableStateOf(Tab.HOME) }
-              var showSearch by remember { mutableStateOf(false) }
-              var detail by remember { mutableStateOf<Track?>(null) }
-
-              val overlayOpen = showSearch || detail != null
-              BackHandler(enabled = overlayOpen) {
-                  if (detail != null) detail = null else showSearch = false
-              }
-
-              Scaffold(
-                  containerColor = IOS.Background,
-                  bottomBar = {
-                      if (!overlayOpen) {
-                          NavigationBar(containerColor = IOS.Card) {
-                              Tab.entries.forEach { t ->
-                                  NavigationBarItem(
-                                      selected = tab == t,
-                                      onClick = { tab = t },
-                                      icon = { Icon(t.icon, t.label) },
-                                      label = { Text(t.label) },
-                                      colors = NavigationBarItemDefaults.colors(
-                                          selectedIconColor = IOS.Accent,
-                                          selectedTextColor = IOS.Accent,
-                                          indicatorColor = IOS.Accent.copy(alpha = 0.12f)
-                                      )
-                                  )
-                              }
-                          }
-                      }
-                  }
-              ) { padding ->
-                  Box(Modifier.padding(padding)) {
-                      val d = detail
-                      when {
-                          d != null -> DetailScreen(track = d, onBack = { detail = null })
-                          showSearch -> SearchScreen(
-                              onBack = { showSearch = false },
-                              onTrackClick = { detail = it }
-                          )
-                          else -> when (tab) {
-                              Tab.HOME -> HomeScreen(
-                                  onSearchClick = { showSearch = true },
-                                  onTrackClick = { detail = it }
-                              )
-                              Tab.DOWNLOAD -> DownloadScreen(onTrackClick = { detail = it })
-                              Tab.SETTING -> SettingScreen()
-                          }
-                      }
-                  }
-              }
-          }
-          EOF
-
-      - name: Setup Gradle wrapper
-        run: |
-          if [ ! -f gradlew ]; then
-            gradle wrapper --gradle-version 8.10.2
-          fi
-          chmod +x gradlew
-
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Find APK
-        id: find_apk
-        run: |
-          APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          if [ -z "$APK" ]; then
-            echo "APK tidak ditemukan!"
-            exit 1
-          fi
-          echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
-          echo "Ditemukan: $APK"
-
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: rizzxy-music-debug-${{ github.run_number }}
-          path: ${{ steps.find_apk.outputs.apk_path }}
-          retention-days: 14
-          if-no-files-found: error
+          name: Ling-Auto-Sword-debug
+          path: app/build/outputs/apk/debug/*.apk
