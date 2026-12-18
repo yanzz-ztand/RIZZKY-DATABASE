@@ -164,6 +164,7 @@ jobs:
           import android.media.projection.*;
           import android.os.*;
           import android.view.*;
+          import android.util.DisplayMetrics;
           import android.widget.*;
           import java.nio.ByteBuffer;
           import java.util.*;
@@ -249,9 +250,6 @@ jobs:
           }
           EOF
 
-          # Fix Java import typo if present in generated source
-          sed -i '/import java.nio ર;/d' app/src/main/java/com/example/lingautosword/CaptureService.java
-          sed -i '/import java.util.\*;/a import java.nio.ByteBuffer;' app/src/main/java/com/example/lingautosword/CaptureService.java
 
       - name: Build APK
         run: gradle --no-daemon assembleDebug
