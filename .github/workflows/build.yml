@@ -1,4 +1,4 @@
-name: Build Ling Auto Sword APK
+name: Build Ling Auto Sword Detector
 
 on:
   workflow_dispatch:
@@ -9,7 +9,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Generate Android project from this workflow
+      - uses: actions/checkout@v4
+
+      - name: Generate Android project
         shell: bash
         run: |
           mkdir -p app/src/main/java/com/example/lingautosword
@@ -26,9 +28,7 @@ jobs:
           EOF
 
           cat > build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application' version '8.6.1' apply false
-          }
+          plugins { id 'com.android.application' version '8.6.1' apply false }
           EOF
 
           cat > gradle.properties <<'EOF'
@@ -45,8 +45,8 @@ jobs:
                   applicationId 'com.example.lingautosword'
                   minSdk 26
                   targetSdk 28
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '2.0'
               }
           }
           EOF
@@ -65,13 +65,10 @@ jobs:
                   <service android:name=".TapService"
                       android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
                       android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.accessibilityservice.AccessibilityService"/>
-                      </intent-filter>
-                      <meta-data android:name="android.accessibilityservice"
-                          android:resource="@xml/accessibility_config"/>
+                      <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+                      <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_config"/>
                   </service>
-                  <service android:name=".FloatingService" android:exported="false"/>
+                  <service android:name=".CaptureService" android:exported="false"/>
               </application>
           </manifest>
           EOF
@@ -87,63 +84,49 @@ jobs:
 
           cat > app/src/main/res/values/strings.xml <<'EOF'
           <resources>
-              <string name="app_name">Ling Auto Sword</string>
-              <string name="accessibility_description">Tap otomatis yang dimulai dan dihentikan pengguna.</string>
+            <string name="app_name">Ling Auto Sword</string>
+            <string name="accessibility_description">Menggerakkan skill sesuai kontrol yang dimulai pengguna.</string>
           </resources>
           EOF
 
           cat > app/src/main/java/com/example/lingautosword/MainActivity.java <<'EOF'
           package com.example.lingautosword;
 
-          import android.app.Activity;
-          import android.content.Intent;
-          import android.net.Uri;
-          import android.os.Bundle;
+          import android.app.*;
+          import android.content.*;
+          import android.media.projection.*;
+          import android.os.*;
           import android.provider.Settings;
-          import android.view.Gravity;
-          import android.widget.Button;
-          import android.widget.LinearLayout;
-          import android.widget.TextView;
+          import android.view.*;
+          import android.widget.*;
 
           public class MainActivity extends Activity {
+              static final int REQ_CAPTURE = 77;
               @Override public void onCreate(Bundle b) {
                   super.onCreate(b);
-                  LinearLayout root = new LinearLayout(this);
-                  root.setOrientation(LinearLayout.VERTICAL);
-                  root.setGravity(Gravity.CENTER);
-                  root.setPadding(28,28,28,28);
-
-                  TextView info = new TextView(this);
-                  info.setText("LING AUTO SWORD\\n\\n1. Aktifkan Accessibility.\\n2. Izinkan tampil di atas aplikasi.\\n3. Tampilkan tombol floating saat bermain.");
-                  info.setTextSize(18);
-                  root.addView(info);
-
-                  Button access = new Button(this);
-                  access.setText("BUKA PENGATURAN ACCESSIBILITY");
-                  access.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-                  root.addView(access);
-
-                  Button overlay = new Button(this);
-                  overlay.setText("IZINKAN FLOATING WINDOW");
-                  overlay.setOnClickListener(v -> {
-                      if (!Settings.canDrawOverlays(this))
-                          startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                              Uri.parse("package:" + getPackageName())));
-                  });
-                  root.addView(overlay);
-
-                  Button launch = new Button(this);
-                  launch.setText("TAMPILKAN FLOATING BUTTON");
-                  launch.setOnClickListener(v -> {
-                      if (Settings.canDrawOverlays(this))
-                          startService(new Intent(this, FloatingService.class));
-                  });
-                  root.addView(launch);
-
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(1); box.setPadding(24,24,24,24);
+                  TextView title = new TextView(this);
+                  title.setText("LING AUTO SWORD — DETECTOR BETA\\n\\n1. Aktifkan Accessibility.\\n2. Izinkan floating window.\\n3. Berikan izin capture layar.\\n4. Kembali ke MLBB dan gunakan panel.");
+                  title.setTextSize(17); box.addView(title);
+                  Button a = new Button(this); a.setText("AKTIFKAN ACCESSIBILITY");
+                  a.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))); box.addView(a);
+                  Button o = new Button(this); o.setText("IZINKAN FLOATING WINDOW");
+                  o.setOnClickListener(v -> { if (!Settings.canDrawOverlays(this)) startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:"+getPackageName()))); }); box.addView(o);
+                  Button c = new Button(this); c.setText("IZINKAN DETEKSI LAYAR");
+                  c.setOnClickListener(v -> { MediaProjectionManager m=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE); startActivityForResult(m.createScreenCaptureIntent(), REQ_CAPTURE); }); box.addView(c);
+                  Button f = new Button(this); f.setText("JALANKAN PANEL FLOATING");
+                  f.setOnClickListener(v -> startService(new Intent(this,CaptureService.class))); box.addView(f);
                   TextView note = new TextView(this);
-                  note.setText("\\nPROTOTYPE: tap berulang pada satu titik Skill 2. Belum mendeteksi pedang, belum menentukan arah skill, dan tidak menjalankan Ultimate otomatis.");
-                  root.addView(note);
-                  setContentView(root);
+                  note.setText("\\nCatatan: detektor warna ungu ini beta. Efek skill, skin, kualitas grafis, dan animasi dapat menyebabkan salah deteksi. Uji di Custom; STOP kapan saja.");
+                  box.addView(note); setContentView(box);
+              }
+              @Override protected void onActivityResult(int r,int result,Intent data) {
+                  super.onActivityResult(r,result,data);
+                  if(r==REQ_CAPTURE && result==RESULT_OK && data!=null) {
+                      CaptureService.resultCode=result; CaptureService.resultData=data;
+                      Toast.makeText(this,"Izin capture diterima. Jalankan panel floating.",Toast.LENGTH_LONG).show();
+                  }
               }
           }
           EOF
@@ -151,130 +134,124 @@ jobs:
           cat > app/src/main/java/com/example/lingautosword/TapService.java <<'EOF'
           package com.example.lingautosword;
 
-          import android.accessibilityservice.AccessibilityService;
-          import android.accessibilityservice.GestureDescription;
+          import android.accessibilityservice.*;
           import android.graphics.Path;
           import android.view.accessibility.AccessibilityEvent;
 
           public class TapService extends AccessibilityService {
-              public static volatile TapService current;
-              @Override protected void onServiceConnected() {
-                  super.onServiceConnected();
-                  current = this;
+              static volatile TapService current;
+              @Override protected void onServiceConnected(){ super.onServiceConnected(); current=this; }
+              @Override public void onAccessibilityEvent(AccessibilityEvent e){}
+              @Override public void onInterrupt(){}
+              void swipe(float sx,float sy,float ex,float ey) {
+                  Path p=new Path(); p.moveTo(sx,sy); p.lineTo(ex,ey);
+                  GestureDescription g=new GestureDescription.Builder()
+                      .addStroke(new GestureDescription.StrokeDescription(p,0,170)).build();
+                  dispatchGesture(g,null,null);
               }
-              @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
-              @Override public void onInterrupt() {}
-              @Override public void onDestroy() {
-                  current = null;
-                  super.onDestroy();
-              }
-              public void tap(float x, float y) {
-                  Path path = new Path();
-                  path.moveTo(x,y);
-                  GestureDescription.StrokeDescription stroke =
-                      new GestureDescription.StrokeDescription(path,0,45);
-                  dispatchGesture(new GestureDescription.Builder().addStroke(stroke).build(),null,null);
-              }
+              @Override public void onDestroy(){ current=null; super.onDestroy(); }
           }
           EOF
 
-          cat > app/src/main/java/com/example/lingautosword/FloatingService.java <<'EOF'
+          cat > app/src/main/java/com/example/lingautosword/CaptureService.java <<'EOF'
           package com.example.lingautosword;
 
-          import android.app.Service;
-          import android.content.Intent;
-          import android.graphics.PixelFormat;
-          import android.os.Build;
-          import android.os.Handler;
-          import android.os.IBinder;
-          import android.os.Looper;
-          import android.view.Gravity;
-          import android.view.WindowManager;
-          import android.widget.Button;
-          import android.widget.LinearLayout;
-          import android.widget.Toast;
+          import android.app.*;
+          import android.content.*;
+          import android.graphics.*;
+          import android.hardware.display.*;
+          import android.media.*;
+          import android.media.projection.*;
+          import android.os.*;
+          import android.view.*;
+          import android.widget.*;
+          import java.nio ר;
+          import java.util.*;
 
-          public class FloatingService extends Service {
-              private WindowManager wm;
-              private LinearLayout panel;
-              private boolean running = false;
-              private final Handler handler = new Handler(Looper.getMainLooper());
-              private final Runnable loop = new Runnable() {
-                  @Override public void run() {
-                      if (!running) return;
-                      TapService service = TapService.current;
-                      if (service == null) {
-                          running = false;
-                          Toast.makeText(FloatingService.this,"Aktifkan Accessibility dahulu",Toast.LENGTH_SHORT).show();
-                          return;
-                      }
-                      // Contoh koordinat landscape 1620x720. Kalibrasi diperlukan.
-                      service.tap(1350f,423f);
-                      handler.postDelayed(this,180);
-                  }
-              };
+          public class CaptureService extends Service {
+              static int resultCode=0;
+              static Intent resultData=null;
+              WindowManager wm; LinearLayout panel; TextView status;
+              MediaProjection projection; VirtualDisplay display; ImageReader reader;
+              Handler handler=new Handler(Looper.getMainLooper());
+              boolean enabled=false; int panelSize=48; int skillX=1350, skillY=423;
+              int lastW=0,lastH=0; float density;
+              Runnable scan=new Runnable(){ public void run(){ if(!enabled)return; detectAndAim(); handler.postDelayed(this,260); }};
 
-              @Override public int onStartCommand(Intent i,int f,int id) {
-                  if (panel == null) createPanel();
-                  return START_NOT_STICKY;
+              @Override public int onStartCommand(Intent i,int f,int id){ if(panel==null) makePanel(); startCapture(); return START_NOT_STICKY; }
+              void makePanel(){
+                  wm=(WindowManager)getSystemService(WINDOW_SERVICE);
+                  panel=new LinearLayout(this); panel.setOrientation(1); panel.setPadding(5,5,5,5); panel.setBackgroundColor(0xDD202040);
+                  status=new TextView(this); status.setTextColor(Color.WHITE); status.setText("LING DETECTOR: OFF"); panel.addView(status);
+                  Button toggle=new Button(this); toggle.setText("ON / OFF"); toggle.setOnClickListener(v->{ enabled=!enabled; status.setText(enabled?"DETECTOR: ON":"DETECTOR: OFF"); if(enabled)handler.post(scan);else handler.removeCallbacks(scan); }); panel.addView(toggle);
+                  SeekBar size=new SeekBar(this); size.setMax(80); size.setProgress(28); size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){ public void onProgressChanged(SeekBar b,int n,boolean u){panelSize=36+n; panel.setScaleX(panelSize/64f);panel.setScaleY(panelSize/64f);} public void onStartTrackingTouch(SeekBar b){} public void onStopTrackingTouch(SeekBar b){} }); panel.addView(size);
+                  TextView hint=new TextView(this); hint.setTextColor(Color.WHITE); hint.setText("Geser panel ke kiri/kanan untuk pindah posisi. Slider = ukuran."); panel.addView(hint);
+                  int type=Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;
+                  WindowManager.LayoutParams lp=new WindowManager.LayoutParams(-2,-2,type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);
+                  lp.gravity=Gravity.TOP|Gravity.END; lp.x=18; lp.y=150; wm.addView(panel,lp);
               }
-
-              private void createPanel() {
-                  wm = (WindowManager)getSystemService(WINDOW_SERVICE);
-                  panel = new LinearLayout(this);
-                  panel.setOrientation(LinearLayout.VERTICAL);
-                  panel.setPadding(8,8,8,8);
-                  panel.setBackgroundColor(0xDD202040);
-
-                  Button start = new Button(this);
-                  start.setText("START TAP");
-                  start.setOnClickListener(v -> {
-                      if (!running) {
-                          running = true;
-                          start.setText("TAP AKTIF");
-                          handler.post(loop);
-                      }
-                  });
-
-                  Button stop = new Button(this);
-                  stop.setText("STOP");
-                  stop.setOnClickListener(v -> {
-                      running = false;
-                      handler.removeCallbacks(loop);
-                      start.setText("START TAP");
-                  });
-
-                  Button close = new Button(this);
-                  close.setText("TUTUP");
-                  close.setOnClickListener(v -> stopSelf());
-
-                  panel.addView(start);
-                  panel.addView(stop);
-                  panel.addView(close);
-
-                  int type = Build.VERSION.SDK_INT >= 26
-                      ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                      : WindowManager.LayoutParams.TYPE_PHONE;
-                  WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                      WindowManager.LayoutParams.WRAP_CONTENT,
-                      WindowManager.LayoutParams.WRAP_CONTENT,
-                      type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                      PixelFormat.TRANSLUCENT);
-                  lp.gravity = Gravity.TOP | Gravity.END;
-                  lp.x = 16; lp.y = 160;
-                  wm.addView(panel,lp);
+              void startCapture(){
+                  if(resultData==null || projection!=null)return;
+                  try {
+                      MediaProjectionManager m=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
+                      projection=m.getMediaProjection(resultCode,resultData);
+                      DisplayMetrics dm=new DisplayMetrics(); wm.getDefaultDisplay().getRealMetrics(dm);
+                      lastW=dm.widthPixels; lastH=dm.heightPixels; density=dm.density;
+                      reader=ImageReader.newInstance(lastW,lastH,PixelFormat.RGBA_8888,2);
+                      display=projection.createVirtualDisplay("LingSwordCapture",lastW,lastH,dm.densityDpi,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,handler);
+                  } catch(Exception e){ if(status!=null)status.setText("CAPTURE ERROR: "+e.getMessage()); }
               }
-
-              @Override public void onDestroy() {
-                  running = false;
-                  handler.removeCallbacks(loop);
-                  if (panel != null && wm != null) wm.removeView(panel);
-                  panel = null;
+              // Heuristic: scan saturated violet pixels, group nearby pixels into candidate sword zones.
+              // This is an experimental color detector, not a trained object detector.
+              void detectAndAim(){
+                  if(reader==null)return;
+                  Image im=null;
+                  try{
+                      im=reader.acquireLatestImage(); if(im==null)return;
+                      Image.Plane pl=im.getPlanes()[0]; ByteBuffer buf=pl.getBuffer();
+                      int pixelStride=pl.getPixelStride(), rowStride=pl.getRowStride();
+                      int w=im.getWidth(),h=im.getHeight(),rowPadding=rowStride-pixelStride*w;
+                      Bitmap bmp=Bitmap.createBitmap(w+rowPadding/pixelStride,h,Bitmap.Config.ARGB_8888);
+                      bmp.copyPixelsFromBuffer(buf);
+                      ArrayList<Point> candidates=new ArrayList<>();
+                      // sample grid; purple blade cores tend to be bright, blue-red saturated pixels.
+                      for(int y=(int)(h*.16);y<(int)(h*.82);y+=5){
+                          for(int x=(int)(w*.28);x<(int)(w*.78);x+=5){
+                              int c=bmp.getPixel(x,y),r=Color.red(c),g=Color.green(c),b=Color.blue(c);
+                              if(r>105 && b>145 && r>g*1.28 && b>g*1.35){
+                                  boolean near=false;
+                                  for(Point q:candidates)if(Math.abs(q.x-x)<34 && Math.abs(q.y-y)<65){near=true;break;}
+                                  if(!near)candidates.add(new Point(x,y));
+                              }
+                          }
+                      }
+                      // Require several spatially separated candidates to reduce accidental taps.
+                      if(candidates.size()>=4 && TapService.current!=null){
+                          // Choose the brightest candidate center nearest the four sword quadrants.
+                          candidates.sort((a,bp)->Integer.compare(score(bmp,bp),score(bmp,a)));
+                          Point target=candidates.get(0);
+                          // Swipe from the configured S2 button to the detected blade point.
+                          TapService.current.swipe(skillX*(w/1620f),skillY*(h/720f),target.x,target.y);
+                          if(status!=null)status.setText("CANDIDATES: "+candidates.size()+" (BETA)");
+                      } else if(status!=null)status.setText("PEDANG BELUM TERDETEKSI: "+candidates.size());
+                      bmp.recycle();
+                  }catch(Exception e){ if(status!=null)status.setText("SCAN ERROR"); }
+                  finally{if(im!=null)im.close();}
+              }
+              int score(Bitmap b,Point p){int c=b.getPixel(p.x,p.y);return Color.red(c)+Color.blue(c)-Color.green(c);}
+              @Override public void onDestroy(){
+                  enabled=false;handler.removeCallbacks(scan);
+                  if(display!=null)display.release(); if(reader!=null)reader.close(); if(projection!=null)projection.stop();
+                  if(panel!=null&&wm!=null)wm.removeView(panel);
                   super.onDestroy();
               }
-              @Override public IBinder onBind(Intent i) { return null; }
+              @Override public IBinder onBind(Intent i){return null;}
           }
           EOF
+
+          # Fix Java import typo if present in generated source
+          sed -i '/import java.nio ર;/d' app/src/main/java/com/example/lingautosword/CaptureService.java
+          sed -i '/import java.util.\*;/a import java.nio.ByteBuffer;' app/src/main/java/com/example/lingautosword/CaptureService.java
 
       - name: Build APK
         run: gradle --no-daemon assembleDebug
@@ -282,5 +259,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Ling-Auto-Sword-debug
+          name: Ling-Auto-Sword-Detector-Beta
           path: app/build/outputs/apk/debug/*.apk
